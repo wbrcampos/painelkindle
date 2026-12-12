@@ -10,6 +10,7 @@ export TZ='<-03>3'                 # America/Fortaleza (UTC-3, sem horário de v
 FBINK=$(command -v fbink || ls /mnt/us/libkh/bin/fbink /usr/bin/fbink 2>/dev/null | head -1)
 [ -x "$FBINK" ] || { echo "fbink não encontrado" >> "$LOG"; exit 1; }
 log() { echo "$(date '+%d/%m %H:%M:%S') $*" >> "$LOG"; }
+aviso() { log "$*"; "$FBINK" -q -m -y -4 "$*"; }   # mensagem no rodapé da tela
 
 q() { [ -n "$TOKEN" ] && echo "t=$TOKEN&" ; }
 
@@ -28,10 +29,10 @@ acertar_hora() {
 
 baixar_painel() {
   bat=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)
-  if wifi_ok && curl -fsS -m 30 -o "$PNG.novo" "$SERVIDOR/painel.png?$(q)bat=$bat"; then
-    mv "$PNG.novo" "$PNG"; acertar_hora; return 0
-  fi
-  log "falha ao baixar painel"; return 1
+  wifi_ok || { aviso "Sem Wi-Fi (desligue o modo aviao)"; return 1; }
+  err=$(curl -fsS -m 30 -o "$PNG.novo" "$SERVIDOR/painel.png?$(q)bat=$bat" 2>&1) \
+    || { aviso "Servidor inacessivel: $SERVIDOR"; log "curl: $err"; return 1; }
+  mv "$PNG.novo" "$PNG"; acertar_hora; return 0
 }
 
 mostrar_painel() {   # $1 = "-f" para refresh completo
@@ -50,7 +51,8 @@ mostrar_hora() {
 lipc-set-prop com.lab126.powerd preventScreenSaver 1
 stop lab126_gui 2>/dev/null || stop framework 2>/dev/null
 sleep 2
-log "painel iniciado"
+log "painel iniciado (fbink: $FBINK, servidor: $SERVIDOR)"
+"$FBINK" -q -c -m -y 10 "Painel: conectando..."
 
 ultimo_dl=-999; ultima_limpeza=-999; n=0
 baixar_painel && ultimo_dl=0
