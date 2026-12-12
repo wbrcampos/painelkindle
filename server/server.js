@@ -239,6 +239,9 @@ if (process.argv[2] === 'render') {
         res.writeHead(200, { 'Content-Type': 'text/plain' }).end(new Date().toISOString().slice(0, 19).replace('T', ' '));
       } else if (u.pathname === '/relogio.json') {
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(CLOCK_BOX));
+      } else if (u.pathname === '/') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          .end(`<h1>Painel do Kindle: ok</h1><img src="/painel.png${CFG.token ? '?t=' + CFG.token : ''}" style="max-width:100%;border:1px solid #ccc">`);
       } else res.writeHead(404).end();
     } catch (e) { console.error(e); res.writeHead(500).end(String(e.message)); }
   }).listen(CFG.port, () => console.log('painel na porta', CFG.port));
