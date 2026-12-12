@@ -1,8 +1,11 @@
 #!/bin/sh
 # Laço do painel: baixa o PNG de tempos em tempos e escreve a hora a cada minuto.
 DIR=/mnt/us/extensions/painel
-. "$DIR/config.sh"
 LOG="$DIR/painel.log"
+echo "$(date) painel.sh comecou" >> "$LOG"
+tr -d '\r' < "$DIR/config.sh" > /tmp/painel_cfg.sh
+. /tmp/painel_cfg.sh || { echo "$(date) ERRO: nao consegui ler config.sh" >> "$LOG"; exit 1; }
+echo "$(date) config ok: $SERVIDOR" >> "$LOG"
 PNG=/tmp/painel.png
 FONTE="$DIR/relogio.ttf"
 export TZ='<-03>3'                 # America/Fortaleza (UTC-3, sem horário de verão)
