@@ -22,7 +22,7 @@ const CFG = {
   icsUrls: (process.env.CAL_ICS_URL || '').split(',').map(s => s.trim()).filter(Boolean),
   width: 1072, height: 1448,                       // Kindle Paperwhite 4 (300 ppi)
 };
-export const CLOCK_BOX = { top: 110, left: 64, width: 944, height: 360 };
+export const CLOCK_BOX = { top: 100, left: 64, width: 944, height: 400 };
 
 const font = (pkg, f) => fs.readFileSync(path.join(__dir, 'node_modules/@fontsource', pkg, 'files', f));
 const FONTS = [
@@ -106,7 +106,7 @@ async function agenda(hoje) {
           const allDay = ev.datetype === 'date';
           const l = allDay ? { y: s.getUTCFullYear(), m: s.getUTCMonth() + 1, d: s.getUTCDate() } : dataLocal(s);
           const hora = allDay ? '' : new Intl.DateTimeFormat('pt-BR', { timeZone: CFG.tz, hour: '2-digit', minute: '2-digit' }).format(s);
-          eventos.push({ ...l, titulo: String(ev.summary || 'Evento'), detalhe: hora || (ev.location ? String(ev.location) : '') });
+          eventos.push({ ...l, titulo: semEmoji(ev.summary || 'Evento') || 'Evento', detalhe: hora || (ev.location ? semEmoji(ev.location) : '') });
         }
       }
     } catch (e) { console.error('ics falhou:', e.message); }
@@ -132,6 +132,7 @@ const ICONES = {
   raio: '<path d="M13 30h24a7 7 0 0 0 0-14 10 10 0 0 0-19 3 6 6 0 0 0-5 11z"/><path d="M26 32l-5 7h6l-4 7"/>',
 };
 const icone = (k, s) => `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${ICONES[k]}</svg>`;
+const semEmoji = s => String(s).replace(/[\p{Extended_Pictographic}\u200D\uFE0F\u20E3\u{1F1E6}-\u{1F1FF}]/gu, '').replace(/\s+/g, ' ').trim();
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- layout ----------
@@ -175,7 +176,7 @@ function markup({ hoje, c, evs, bat }) {
           .map(([k, v]) => `<div style="display: flex; gap: 18px"><div style="display: flex; width: 140px; color: ${mid}">${k}</div><div style="display: flex; font-weight: 700">${v}</div></div>`).join('')}
       </div>
     </div>
-    <div style="display: flex; border: 3px solid #000; border-radius: 16px; padding: 18px 0">
+    <div style="display: flex; border: 3px solid #000; border-radius: 16px; padding: 12px 0">
       ${c.proximos.map((d, i) => `
         <div style="display: flex; flex: 1; flex-direction: column; align-items: center; gap: 6px; ${i ? `border-left: 2px solid ${line};` : ''}">
           <div style="display: flex; ${lbl}">${d.nome.toUpperCase()}</div>
@@ -192,9 +193,9 @@ function markup({ hoje, c, evs, bat }) {
     </div>
     <div style="display: flex; height: ${CLOCK_BOX.height}px; margin-top: ${CLOCK_BOX.top - 56 - 30}px"></div>
     <div style="display: flex; font-family: Literata; font-size: 48px; margin-top: 4px">${nomeDia}, ${hoje.d} de ${MESES[hoje.m - 1]}</div>
-    <div style="display: flex; height: 5px; background: #000; margin: 24px 0"></div>
+    <div style="display: flex; height: 5px; background: #000; margin: 20px 0"></div>
     <div style="display: flex; flex-direction: column; gap: 28px">${clima}</div>
-    <div style="display: flex; height: 5px; background: #000; margin: 28px 0"></div>
+    <div style="display: flex; height: 5px; background: #000; margin: 22px 0"></div>
     <div style="display: flex; gap: 40px">
       <div style="display: flex; flex-direction: column; gap: 12px; width: 448px">
         <div style="display: flex; ${lbl}">${MESES[hoje.m - 1].toUpperCase()} ${hoje.y}</div>

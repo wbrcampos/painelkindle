@@ -48,7 +48,7 @@ mostrar_hora() {
   hora=$(date +%H:%M)
   # limpa só a área do relógio (refresh parcial, sem piscar a tela) e escreve a hora
   "$FBINK" -q -k top=$RELOGIO_TOP,left=$RELOGIO_LEFT,width=$RELOGIO_LARGURA,height=$RELOGIO_ALTURA
-  "$FBINK" -q -t regular="$FONTE",px=$RELOGIO_PX,top=$RELOGIO_TOP,left=$RELOGIO_LEFT "$hora" 2>/dev/null \
+  "$FBINK" -q -O -t regular="$FONTE",px=$RELOGIO_PX,top=$RELOGIO_TOP,left=$RELOGIO_LEFT "$hora" 2>/dev/null \
     || "$FBINK" -q -S 16 -y 3 -x 1 "$hora"          # reserva: fonte interna, se a TTF falhar
 }
 

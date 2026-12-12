@@ -5,8 +5,8 @@ INTERVALO_PAINEL=30                # minutos entre downloads do painel
 LIMPEZA_TOTAL=60                   # minutos entre refresh completo (tira o fantasma)
 
 # Área do relógio — igual a CLOCK_BOX do server.js (pixels da tela 1072x1448)
-RELOGIO_TOP=110
+RELOGIO_TOP=100
 RELOGIO_LEFT=64
-RELOGIO_ALTURA=360
+RELOGIO_ALTURA=400
 RELOGIO_LARGURA=944
-RELOGIO_PX=230                     # altura da fonte em pixels
+RELOGIO_PX=480                     # tamanho da fonte do FBInk (aumente/diminua a gosto)
