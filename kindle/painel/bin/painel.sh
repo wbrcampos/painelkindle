@@ -7,8 +7,10 @@ PNG=/tmp/painel.png
 FONTE="$DIR/relogio.ttf"
 export TZ='<-03>3'                 # America/Fortaleza (UTC-3, sem horário de verão)
 
-FBINK=$(command -v fbink || ls /mnt/us/libkh/bin/fbink /usr/bin/fbink 2>/dev/null | head -1)
-[ -x "$FBINK" ] || { echo "fbink não encontrado" >> "$LOG"; exit 1; }
+FBINK=$(command -v fbink 2>/dev/null)
+[ -n "$FBINK" ] || FBINK=$(ls /mnt/us/libkh/bin/fbink /usr/bin/fbink /usr/local/bin/fbink 2>/dev/null | head -1)
+[ -n "$FBINK" ] || FBINK=$(find /mnt/us /usr/bin /var/local -name fbink -type f 2>/dev/null | head -1)
+[ -n "$FBINK" ] || { echo "$(date) ERRO: fbink nao encontrado" >> "$LOG"; exit 1; }
 log() { echo "$(date '+%d/%m %H:%M:%S') $*" >> "$LOG"; }
 aviso() { log "$*"; "$FBINK" -q -m -y -4 "$*"; }   # mensagem no rodapé da tela
 

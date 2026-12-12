@@ -4,8 +4,8 @@
       "name": "Painel (hora, clima, agenda)",
       "priority": 1,
       "items": [
-        { "name": "Iniciar painel", "priority": 1, "action": "bin/iniciar.sh", "exitmenu": true },
-        { "name": "Parar painel", "priority": 2, "action": "bin/parar.sh", "exitmenu": true }
+        { "name": "Iniciar painel", "priority": 1, "action": "/bin/sh /mnt/us/extensions/painel/bin/iniciar.sh", "exitmenu": true },
+        { "name": "Parar painel", "priority": 2, "action": "/bin/sh /mnt/us/extensions/painel/bin/parar.sh", "exitmenu": true }
       ]
     }
   ]
