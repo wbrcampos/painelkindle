@@ -76,26 +76,35 @@ escutar_toque() {
   fi
   [ -n "$DEV" ] || { log "ERRO: tela de toque nao encontrada"; return; }
   log "tela de toque: $DEV ($NOME)"
-  x=-1; y=-1; ultimo=0
+  command -v od >/dev/null 2>&1 || log "ERRO: comando od nao existe"
+  x=-1; y=-1; ultimo=0; brutos=0
   while true; do
-    set -- $(dd if="$DEV" bs=16 count=1 2>/dev/null | od -An -v -tu2)
-    [ $# -ge 8 ] || { sleep 1; continue; }
-    tipo=$5; cod=$6; val=$(( $7 + $8 * 65536 ))
-    if [ "$tipo" = 3 ]; then
-      [ "$cod" = 53 ] && [ $x -lt 0 ] && x=$val
-      [ "$cod" = 54 ] && [ $y -lt 0 ] && y=$val
-    elif [ "$tipo" = 0 ] && [ $x -ge 0 ] && [ $y -ge 0 ]; then
-      agora=$(date +%s)
-      if [ $((agora - ultimo)) -ge 2 ]; then
-        log "toque em $x,$y"
-        if [ $x -ge $BOTAO_X1 ] && [ $x -le $BOTAO_X2 ] && [ $y -ge $BOTAO_Y1 ] && [ $y -le $BOTAO_Y2 ]; then
-          alterna_luz
+    # lê um bloco (múltiplo de 16 e de 24 bytes: serve para os dois formatos de evento)
+    raw=$(dd if="$DEV" bs=96 count=1 2>/dev/null | od -An -v -tu2 | tr -s ' \n' '  ')
+    if [ $brutos -lt 3 ]; then log "bruto: $raw"; brutos=$((brutos + 1)); fi
+    [ -n "${raw# }" ] || { sleep 1; continue; }
+    # cada evento vira "tipo codigo valor" (detecta 16 ou 24 bytes pelo campo de segundos)
+    echo "$raw" | awk '{ for (i = 1; i <= NF; i++) w[n++] = $i }
+      END { if (n < 8) exit; sz = (w[2] == 0 && w[3] == 0 && n % 12 == 0) ? 12 : 8
+            for (i = 0; i + sz <= n; i += sz) { v = w[i+sz-2] + w[i+sz-1] * 65536; if (v >= 2147483648) v -= 4294967296
+              print w[i+sz-4], w[i+sz-3], v } }' > /tmp/painel_ev
+    while read tipo cod val; do
+      if [ "$tipo" = 3 ]; then
+        { [ "$cod" = 53 ] || [ "$cod" = 0 ]; } && [ $x -lt 0 ] && x=$val
+        { [ "$cod" = 54 ] || [ "$cod" = 1 ]; } && [ $y -lt 0 ] && y=$val
+      elif [ "$tipo" = 0 ] && [ $x -ge 0 ] && [ $y -ge 0 ]; then
+        agora=$(date +%s)
+        if [ $((agora - ultimo)) -ge 2 ]; then
+          log "toque em $x,$y"
+          if [ $x -ge $BOTAO_X1 ] && [ $x -le $BOTAO_X2 ] && [ $y -ge $BOTAO_Y1 ] && [ $y -le $BOTAO_Y2 ]; then
+            alterna_luz
+          fi
+          ultimo=$agora
         fi
-        ultimo=$agora
+      elif [ "$tipo" = 1 ] && [ "$cod" = 330 ] && [ "$val" = 0 ]; then
+        x=-1; y=-1                                 # dedo levantado
       fi
-    elif [ "$tipo" = 1 ] && [ "$cod" = 330 ] && [ $val = 0 ]; then
-      x=-1; y=-1                                   # dedo levantado
-    fi
+    done < /tmp/painel_ev
   done
 }
 
