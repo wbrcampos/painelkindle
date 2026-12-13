@@ -2,6 +2,8 @@
 // O relógio NÃO é desenhado aqui: o Kindle escreve a hora por cima a cada minuto
 // (área reservada em CLOCK_BOX, que o script do Kindle também usa).
 import http from 'node:http';
+import dns from 'node:dns';
+import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +12,10 @@ import { html } from 'satori-html';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import ical from 'node-ical';
+
+// Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
+dns.setDefaultResultOrder('ipv4first');
+if (net.setDefaultAutoSelectFamily) net.setDefaultAutoSelectFamily(true);
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const CFG = {
@@ -75,7 +81,7 @@ async function clima() {
     current: 'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
   });
-  const r = await fetch(u, { signal: AbortSignal.timeout(10000) });
+  const r = await fetch(u, { signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error('open-meteo ' + r.status);
   const j = await r.json();
   const dias = j.daily.time.map((t, i) => {
