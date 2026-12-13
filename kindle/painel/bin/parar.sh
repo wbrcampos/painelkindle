@@ -1,5 +1,9 @@
 #!/bin/sh
-[ -f /tmp/painel.pid ] && kill "$(cat /tmp/painel.pid)" 2>/dev/null
+for f in /tmp/painel_toque.pid /tmp/painel.pid; do
+  [ -f "$f" ] && { kill -- -"$(cat "$f")" 2>/dev/null; kill "$(cat "$f")" 2>/dev/null; }
+done
+rm -f /tmp/painel_toque.pid
+killall -q dd 2>/dev/null
 rm -f /tmp/painel.pid
 [ -f /tmp/painel_saida.pid ] && [ "$(cat /tmp/painel_saida.pid)" != "$PPID" ] && kill "$(cat /tmp/painel_saida.pid)" 2>/dev/null
 rm -f /tmp/painel_saida.pid

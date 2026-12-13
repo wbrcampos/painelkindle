@@ -4,6 +4,13 @@ TOKEN=""                           # o mesmo PAINEL_TOKEN do servidor (ou vazio)
 INTERVALO_PAINEL=30                # minutos entre downloads do painel
 LIMPEZA_TOTAL=60                   # minutos entre refresh completo (tira o fantasma)
 LUZ=0                              # luz de fundo com o painel rodando: 0 = apagada (até 24); vazio = não mexe
+LUZ_ACESA=12                       # intensidade ao tocar no botão LUZ (1 a 24)
+
+# Botão LUZ na tela (área de toque, em pixels; generosa de propósito)
+BOTAO_X1=800
+BOTAO_X2=1072
+BOTAO_Y1=460
+BOTAO_Y2=640
 
 # Área do relógio — igual a CLOCK_BOX do server.js (pixels da tela 1072x1448)
 RELOGIO_TOP=100

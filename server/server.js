@@ -192,7 +192,13 @@ function markup({ hoje, c, evs, bat }) {
       <div style="display: flex; font-weight: 500">ATUALIZADO ${hoje.hh}:${hoje.mm}${bat ? ' · BATERIA ' + bat + '%' : ''}</div>
     </div>
     <div style="display: flex; height: ${CLOCK_BOX.height}px; margin-top: ${CLOCK_BOX.top - 56 - 30}px"></div>
-    <div style="display: flex; font-family: Literata; font-size: 48px; margin-top: 4px">${nomeDia}, ${hoje.d} de ${MESES[hoje.m - 1]}</div>
+    <div style="display: flex; align-items: center; justify-content: space-between; height: 84px; margin-top: 4px">
+      <div style="display: flex; font-family: Literata; font-size: 48px">${nomeDia}, ${hoje.d} de ${MESES[hoje.m - 1]}</div>
+      <div style="display: flex; align-items: center; gap: 12px; height: 76px; padding: 0 26px; border: 3px solid #000; border-radius: 38px; font-family: Inter; font-weight: 600; font-size: 24px; letter-spacing: 2px">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>
+        LUZ
+      </div>
+    </div>
     <div style="display: flex; height: 5px; background: #000; margin: 20px 0"></div>
     <div style="display: flex; flex-direction: column; gap: 28px">${clima}</div>
     <div style="display: flex; height: 5px; background: #000; margin: 22px 0"></div>

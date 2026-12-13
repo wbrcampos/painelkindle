@@ -52,6 +52,46 @@ mostrar_hora() {
     || "$FBINK" -q -S 16 -y 3 -x 1 "$hora"          # reserva: fonte interna, se a TTF falhar
 }
 
+alterna_luz() {
+  atual=$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)
+  if [ "${atual:-0}" -gt 0 ]; then novo=0; else novo=${LUZ_ACESA:-12}; fi
+  lipc-set-prop com.lab126.powerd flIntensity "$novo" 2>/dev/null
+  log "luz: $atual -> $novo"
+}
+
+# Lê a tela de toque direto do kernel (a interface do Kindle está parada).
+# Cada evento tem 16 bytes: tempo(8) tipo(2) codigo(2) valor(4). X=código 53, Y=código 54.
+escutar_toque() {
+  DEV=""
+  for d in /sys/class/input/event*; do
+    n=$(cat "$d/device/name" 2>/dev/null)
+    case "$n" in *[Tt]ouch*|*cyttsp*|*pt_mt*|*zforce*|*_mt*|*elan*) DEV=/dev/input/${d##*/}; break;; esac
+  done
+  [ -n "$DEV" ] || DEV=/dev/input/event1
+  log "tela de toque: $DEV ($n)"
+  x=-1; y=-1; ultimo=0
+  while true; do
+    set -- $(dd if="$DEV" bs=16 count=1 2>/dev/null | od -An -v -tu2)
+    [ $# -ge 8 ] || { sleep 1; continue; }
+    tipo=$5; cod=$6; val=$(( $7 + $8 * 65536 ))
+    if [ "$tipo" = 3 ]; then
+      [ "$cod" = 53 ] && [ $x -lt 0 ] && x=$val
+      [ "$cod" = 54 ] && [ $y -lt 0 ] && y=$val
+    elif [ "$tipo" = 0 ] && [ $x -ge 0 ] && [ $y -ge 0 ]; then
+      agora=$(date +%s)
+      if [ $((agora - ultimo)) -ge 2 ]; then
+        log "toque em $x,$y"
+        if [ $x -ge $BOTAO_X1 ] && [ $x -le $BOTAO_X2 ] && [ $y -ge $BOTAO_Y1 ] && [ $y -le $BOTAO_Y2 ]; then
+          alterna_luz
+        fi
+        ultimo=$agora
+      fi
+    elif [ "$tipo" = 1 ] && [ "$cod" = 330 ] && [ $val = 0 ]; then
+      x=-1; y=-1                                   # dedo levantado
+    fi
+  done
+}
+
 # --- preparar o aparelho ---
 lipc-set-prop com.lab126.powerd preventScreenSaver 1
 if [ -n "$LUZ" ]; then   # guarda a luz atual para restaurar ao sair
@@ -62,6 +102,8 @@ fi
 stop lab126_gui 2>/dev/null || stop framework 2>/dev/null
 sleep 2
 log "painel iniciado (fbink: $FBINK, servidor: $SERVIDOR)"
+escutar_toque &
+echo $! > /tmp/painel_toque.pid
 "$FBINK" -q -c -m -y 10 "Painel: conectando..."
 
 ultimo_dl=-999; ultima_limpeza=-999; n=0
