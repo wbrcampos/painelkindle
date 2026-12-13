@@ -62,13 +62,20 @@ alterna_luz() {
 # Lê a tela de toque direto do kernel (a interface do Kindle está parada).
 # Cada evento tem 16 bytes: tempo(8) tipo(2) codigo(2) valor(4). X=código 53, Y=código 54.
 escutar_toque() {
-  DEV=""
+  DEV=""; NOME=""
   for d in /sys/class/input/event*; do
     n=$(cat "$d/device/name" 2>/dev/null)
-    case "$n" in *[Tt]ouch*|*cyttsp*|*pt_mt*|*zforce*|*_mt*|*elan*) DEV=/dev/input/${d##*/}; break;; esac
+    log "entrada ${d##*/}: $n"
+    case "$n" in *goodix*|*[Tt]ouch*|*cyttsp*|*pt_mt*|*zforce*|*_mt*|*elan*|*-ts|*_ts) DEV=/dev/input/${d##*/}; NOME=$n; break;; esac
   done
-  [ -n "$DEV" ] || DEV=/dev/input/event1
-  log "tela de toque: $DEV ($n)"
+  if [ -z "$DEV" ]; then          # reserva: o dispositivo com eixos absolutos (tela de toque)
+    for d in /sys/class/input/event*; do
+      abs=$(cat "$d/device/capabilities/abs" 2>/dev/null)
+      [ -n "$abs" ] && [ "$abs" != "0" ] && { DEV=/dev/input/${d##*/}; NOME=$(cat "$d/device/name"); break; }
+    done
+  fi
+  [ -n "$DEV" ] || { log "ERRO: tela de toque nao encontrada"; return; }
+  log "tela de toque: $DEV ($NOME)"
   x=-1; y=-1; ultimo=0
   while true; do
     set -- $(dd if="$DEV" bs=16 count=1 2>/dev/null | od -An -v -tu2)
