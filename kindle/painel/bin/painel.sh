@@ -54,6 +54,11 @@ mostrar_hora() {
 
 # --- preparar o aparelho ---
 lipc-set-prop com.lab126.powerd preventScreenSaver 1
+if [ -n "$LUZ" ]; then   # guarda a luz atual para restaurar ao sair
+  lipc-get-prop com.lab126.powerd flIntensity > /tmp/painel_luz_antes 2>/dev/null
+  lipc-set-prop com.lab126.powerd flIntensity "$LUZ" 2>/dev/null \
+    || for b in /sys/class/backlight/*/brightness; do echo "$LUZ" > "$b"; done 2>/dev/null
+fi
 stop lab126_gui 2>/dev/null || stop framework 2>/dev/null
 sleep 2
 log "painel iniciado (fbink: $FBINK, servidor: $SERVIDOR)"
