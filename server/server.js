@@ -228,8 +228,8 @@ function contagens(evs, hoje) {
 // y:   0–100 cabeçalho | 104–184 faixa de info | 200–500 relógio (desenhado pelo Kindle)
 //      504–588 data + botão LUZ | 625–945 clima | 985–1392 calendário + agenda / hora a hora
 export const ZONAS = {
-  luz: [800, 1072, 480, 610],
-  clima: [0, 1072, 615, 965],
+  luz: [760, 1072, 430, 690],      // generosa: o toque costuma vir um pouco abaixo do desenho
+  clima: [0, 1072, 691, 965],
   agenda: [520, 1072, 975, 1448],
   inferior: [0, 1072, 975, 1448],
 };
