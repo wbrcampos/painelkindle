@@ -32,12 +32,39 @@ acertar_hora() {
   date -u -s "$h" >/dev/null 2>&1 && hwclock -u -w 2>/dev/null
 }
 
-baixar_painel() {
+# Estado da tela (página da agenda e vista), compartilhado com o leitor de toques
+ESTADO=/tmp/painel_estado        # "pagina vista expira_em"
+estado() { [ -f $ESTADO ] && cat $ESTADO || echo "0 normal 0"; }
+
+baixar_painel() {   # $1 = "rapido": não acerta a hora (usado nos toques)
   bat=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)
+  set -- "$1" $(estado)
+  extra="bat=$bat&pag=$2"; [ "$3" = horas ] && extra="$extra&vista=horas"
   wifi_ok || { aviso "Sem Wi-Fi (desligue o modo aviao)"; return 1; }
-  err=$(curl -fsS -m 30 -o "$PNG.novo" "$SERVIDOR/painel.png?$(q)bat=$bat" 2>&1) \
+  err=$(curl -fsS -m 30 -o "$PNG.novo" "$SERVIDOR/painel.png?$(q)$extra" 2>&1) \
     || { aviso "Servidor inacessivel: $SERVIDOR"; log "curl: $err"; return 1; }
-  mv "$PNG.novo" "$PNG"; acertar_hora; return 0
+  mv "$PNG.novo" "$PNG"; date +%s > /tmp/painel_ok
+  curl -fsS -m 10 -o /tmp/painel_zonas.novo "$SERVIDOR/zonas.txt?$(q)" 2>/dev/null && mv /tmp/painel_zonas.novo /tmp/painel_zonas
+  [ "$1" = rapido ] || acertar_hora
+  return 0
+}
+
+# Baixa e desenha tudo (painel + hora). Trava para o laço e os toques não desenharem ao mesmo tempo.
+atualizar_tela() {
+  i=0; while ! mkdir /tmp/painel.trava 2>/dev/null; do sleep 1; i=$((i+1)); [ $i -gt 60 ] && break; done
+  baixar_painel "$1" && { mostrar_painel; mostrar_hora; rm -f /tmp/painel_aviso; }
+  rmdir /tmp/painel.trava 2>/dev/null
+}
+
+# Aviso no rodapé quando a última atualização boa ficou velha
+aviso_desatualizado() {
+  ok=$(cat /tmp/painel_ok 2>/dev/null || echo 0); idade=$(( ($(date +%s) - ok) / 60 ))
+  [ $idade -ge 60 ] || return
+  if [ $idade -ge 120 ]; then msg="Sem atualizacao ha $((idade / 60))h"; else msg="Sem atualizacao ha ${idade} min"; fi
+  [ "$(cat /tmp/painel_aviso 2>/dev/null)" = "$msg" ] && return
+  echo "$msg" > /tmp/painel_aviso
+  "$FBINK" -q -k top=1396,left=0,width=1072,height=52
+  "$FBINK" -q -O -t regular="$FONTE",px=34,top=1398,left=64 "$msg" 2>/dev/null || "$FBINK" -q -y -2 -x 2 "$msg"
 }
 
 mostrar_painel() {   # $1 = "-f" para refresh completo
@@ -47,7 +74,7 @@ mostrar_painel() {   # $1 = "-f" para refresh completo
 mostrar_hora() {
   hora=$(date +%H:%M)
   # limpa só a área do relógio (refresh parcial, sem piscar a tela) e escreve a hora
-  "$FBINK" -q -k top=$RELOGIO_TOP,left=$RELOGIO_LEFT,width=$RELOGIO_LARGURA,height=$RELOGIO_ALTURA
+  "$FBINK" -q -k top=${RELOGIO_LIMPA_TOP:-200},left=$RELOGIO_LEFT,width=$RELOGIO_LARGURA,height=${RELOGIO_LIMPA_ALTURA:-300}
   "$FBINK" -q -O -t regular="$FONTE",px=$RELOGIO_PX,top=$RELOGIO_TOP,left=$RELOGIO_LEFT "$hora" 2>/dev/null \
     || "$FBINK" -q -S 16 -y 3 -x 1 "$hora"          # reserva: fonte interna, se a TTF falhar
 }
@@ -57,6 +84,29 @@ alterna_luz() {
   if [ "${atual:-0}" -gt 0 ]; then novo=0; else novo=${LUZ_ACESA:-12}; fi
   lipc-set-prop com.lab126.powerd flIntensity "$novo" 2>/dev/null
   log "luz: $atual -> $novo"
+}
+
+# Zonas de toque vêm do servidor (/zonas.txt: nome x1 x2 y1 y2); reserva: botão LUZ do config
+zona_de() {
+  if [ -s /tmp/painel_zonas ]; then
+    while read nome x1 x2 y1 y2; do
+      [ $1 -ge $x1 ] && [ $1 -le $x2 ] && [ $2 -ge $y1 ] && [ $2 -le $y2 ] && { echo $nome; return; }
+    done < /tmp/painel_zonas
+  elif [ $1 -ge $BOTAO_X1 ] && [ $1 -le $BOTAO_X2 ] && [ $2 -ge $BOTAO_Y1 ] && [ $2 -le $BOTAO_Y2 ]; then echo luz
+  fi
+}
+
+tocar() {
+  set -- "$1" $(estado); agora=$(date +%s)
+  case "$1/$3" in
+    luz/*)            alterna_luz; return ;;
+    clima/normal)     echo "0 horas $((agora + 120))" > $ESTADO ;;      # previsão hora a hora por 2 min
+    clima/horas|inferior/horas|agenda/horas) echo "0 normal 0" > $ESTADO ;;
+    agenda/normal)    echo "$(($2 + 1)) normal $((agora + 180))" > $ESTADO ;;  # próxima página por 3 min
+    *) return ;;
+  esac
+  log "toque: $1 -> $(estado)"
+  atualizar_tela rapido
 }
 
 # Lê a tela de toque direto do kernel (a interface do Kindle está parada).
@@ -96,9 +146,7 @@ escutar_toque() {
         agora=$(date +%s)
         if [ $((agora - ultimo)) -ge 2 ]; then
           log "toque em $x,$y"
-          if [ $x -ge $BOTAO_X1 ] && [ $x -le $BOTAO_X2 ] && [ $y -ge $BOTAO_Y1 ] && [ $y -le $BOTAO_Y2 ]; then
-            alterna_luz
-          fi
+          tocar "$(zona_de $x $y)"
           ultimo=$agora
         fi
       elif [ "$tipo" = 1 ] && [ "$cod" = 330 ] && [ "$val" = 0 ]; then
@@ -122,17 +170,21 @@ escutar_toque &
 echo $! > /tmp/painel_toque.pid
 "$FBINK" -q -c -m -y 10 "Painel: conectando..."
 
-ultimo_dl=-999; ultima_limpeza=-999; n=0
-baixar_painel && ultimo_dl=0
-mostrar_painel -f; ultima_limpeza=0
+echo "0 normal 0" > $ESTADO; rm -f /tmp/painel_aviso /tmp/painel_zonas; rmdir /tmp/painel.trava 2>/dev/null
+ultimo_dl=0; ultima_limpeza=0; n=0
+atualizar_tela; mostrar_painel -f; mostrar_hora
 while true; do
+  # página/vista temporária expirou: volta ao normal
+  set -- $(estado)
+  if [ "$3" != 0 ] && [ $(date +%s) -ge "$3" ]; then echo "0 normal 0" > $ESTADO; atualizar_tela rapido; fi
   if [ $((n - ultimo_dl)) -ge "$INTERVALO_PAINEL" ]; then
-    baixar_painel && { ultimo_dl=$n; mostrar_painel; }
+    atualizar_tela; ultimo_dl=$n
   fi
   if [ $((n - ultima_limpeza)) -ge "$LIMPEZA_TOTAL" ]; then
     mostrar_painel -f; ultima_limpeza=$n
   fi
   mostrar_hora
+  aviso_desatualizado
   # dorme até a virada do próximo minuto
   s=$(date +%S); sleep $((60 - ${s#0}))
   n=$((n + 1))

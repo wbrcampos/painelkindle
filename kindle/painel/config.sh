@@ -1,7 +1,7 @@
 # Ajuste aqui ------------------------------------------------------------
 SERVIDOR="http://SEU-VPS:8090"     # endereço do server.js
 TOKEN=""                           # o mesmo PAINEL_TOKEN do servidor (ou vazio)
-INTERVALO_PAINEL=30                # minutos entre downloads do painel
+INTERVALO_PAINEL=10                # minutos entre downloads do painel (contagem "em 1h20")
 LIMPEZA_TOTAL=60                   # minutos entre refresh completo (tira o fantasma)
 LUZ=0                              # luz de fundo com o painel rodando: 0 = apagada (até 24); vazio = não mexe
 LUZ_ACESA=12                       # intensidade ao tocar no botão LUZ (1 a 24)
@@ -16,5 +16,7 @@ BOTAO_Y2=640
 RELOGIO_TOP=100
 RELOGIO_LEFT=64
 RELOGIO_ALTURA=400
+RELOGIO_LIMPA_TOP=200              # faixa apagada a cada minuto (acima dela ficam nascer/pôr do sol etc.)
+RELOGIO_LIMPA_ALTURA=300
 RELOGIO_LARGURA=944
 RELOGIO_PX=480                     # tamanho da fonte do FBInk (aumente/diminua a gosto)

@@ -72,14 +72,25 @@ function tipoTempo(code) {
   if (code >= 95) return { icone: 'raio', txt: 'Trovoadas' };
   return { icone: 'nuvem', txt: 'Instável' };
 }
+function climaFalso() {            // MOCK_CLIMA=1: dados de exemplo para testar o layout
+  const base = Date.now(), horas = [];
+  for (let i = 0; i < 48; i++) {
+    const t = new Date(base + i * 3600e3), l = dataLocal(t), h = +new Intl.DateTimeFormat('en-GB', { timeZone: CFG.tz, hour: '2-digit', hour12: false }).format(t) % 24;
+    const prob = [5, 5, 10, 10, 20, 30, 60, 80, 70, 40, 20, 10][i % 12], mm = prob >= 60 ? (prob >= 80 ? 4.2 : 1.1) : 0;
+    horas.push({ ...l, h, temp: 24 + Math.round(4 * Math.sin((h - 9) / 24 * 2 * Math.PI)), prob, mm, vento: 12 + (i % 5), ...tipoTempo(mm ? 61 : 2) });
+  }
+  return { temp: 28, umid: 72, vento: 18, icone: 'parcial', txt: 'Parcialmente nublado', max: 31, min: 24, chuva: 80,
+    nascer: '05:06', por: '17:24', horas,
+    proximos: [['Ter', 'sol', 32, 24], ['Qua', 'chuva', 29, 23], ['Qui', 'nuvem', 30, 24], ['Sex', 'sol', 31, 25]].map(([nome, icone, max, min]) => ({ nome, icone, max, min })) };
+}
 async function clima() {
-  if (process.env.MOCK_CLIMA) return { temp: 28, umid: 72, vento: 18, icone: 'parcial', txt: 'Parcialmente nublado', max: 31, min: 24, chuva: 20,
-    proximos: [['Dom','sol',32,24],['Seg','chuva',29,23],['Ter','nuvem',30,24],['Qua','sol',31,25]].map(([nome, icone, max, min]) => ({ nome, icone, max, min })) };
+  if (process.env.MOCK_CLIMA) return climaFalso();
   const u = new URL('https://api.open-meteo.com/v1/forecast');
   u.search = new URLSearchParams({
     latitude: CFG.lat, longitude: CFG.lon, timezone: CFG.tz, forecast_days: '5',
     current: 'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m',
-    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+    hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset',
   });
   const r = await fetch(u, { signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error('open-meteo ' + r.status);
@@ -89,44 +100,64 @@ async function clima() {
     return { nome: DIAS3[dow(y, m, d)], max: Math.round(j.daily.temperature_2m_max[i]), min: Math.round(j.daily.temperature_2m_min[i]),
       chuva: j.daily.precipitation_probability_max[i], ...tipoTempo(j.daily.weather_code[i]) };
   });
+  const h = j.hourly;
+  const horas = h.time.map((t, i) => {           // "2026-12-14T15:00" já no fuso local
+    const [dt, hm] = t.split('T'); const [y, m, d] = dt.split('-').map(Number);
+    return { y, m, d, h: +hm.slice(0, 2), temp: Math.round(h.temperature_2m[i]), prob: h.precipitation_probability[i] ?? 0,
+      mm: h.precipitation[i] ?? 0, vento: Math.round(h.wind_speed_10m[i]), ...tipoTempo(h.weather_code[i]) };
+  });
+  const hoje = agora(), hk = chave(hoje.y, hoje.m, hoje.d);
   return {
     temp: Math.round(j.current.temperature_2m), umid: j.current.relative_humidity_2m,
     vento: Math.round(j.current.wind_speed_10m), ...tipoTempo(j.current.weather_code),
     max: dias[0].max, min: dias[0].min, chuva: dias[0].chuva, proximos: dias.slice(1, 5),
+    nascer: j.daily.sunrise[0].slice(11, 16), por: j.daily.sunset[0].slice(11, 16),
+    horas: horas.filter(x => chave(x.y, x.m, x.d) > hk || (chave(x.y, x.m, x.d) === hk && x.h >= +hoje.hh)),
   };
 }
 
 // ---------- agenda (links .ics secretos do Google Agenda + eventos.json opcional) ----------
+// Cada evento: { y, m, d, ts (início), fimTs, diaTodo, hora, titulo, local, recorrente, contagem }
 async function agenda(hoje) {
   const eventos = [];
   const inicio = new Date(Date.UTC(hoje.y, hoje.m - 1, hoje.d) - 3 * 3600e3);
   const fim = new Date(inicio.getTime() + 45 * 86400e3);
+  const fmtHora = d => new Intl.DateTimeFormat('pt-BR', { timeZone: CFG.tz, hour: '2-digit', minute: '2-digit' }).format(d);
   for (const url of CFG.icsUrls) {
     try {
       const data = await ical.async.fromURL(url);
       for (const ev of Object.values(data)) {
         if (ev.type !== 'VEVENT') continue;
+        const dur = ev.end ? ev.end - ev.start : 0;
         const ocorr = ev.rrule ? ev.rrule.between(inicio, fim, true) : [ev.start];
         for (const s of ocorr) {
           if (s < inicio || s > fim) continue;
-          const allDay = ev.datetype === 'date';
-          const l = allDay ? { y: s.getUTCFullYear(), m: s.getUTCMonth() + 1, d: s.getUTCDate() } : dataLocal(s);
-          const hora = allDay ? '' : new Intl.DateTimeFormat('pt-BR', { timeZone: CFG.tz, hour: '2-digit', minute: '2-digit' }).format(s);
-          eventos.push({ ...l, titulo: semEmoji(ev.summary || 'Evento') || 'Evento', detalhe: hora || (ev.location ? semEmoji(ev.location) : '') });
+          const diaTodo = ev.datetype === 'date';
+          const l = diaTodo ? { y: s.getUTCFullYear(), m: s.getUTCMonth() + 1, d: s.getUTCDate() } : dataLocal(s);
+          eventos.push({ ...l, ts: +s, fimTs: +s + dur, diaTodo, hora: diaTodo ? '' : fmtHora(s),
+            titulo: semEmoji(ev.summary || 'Evento') || 'Evento', local: ev.location ? semEmoji(ev.location) : '',
+            recorrente: !!ev.rrule });
         }
       }
     } catch (e) { console.error('ics falhou:', e.message); }
   }
-  const extra = path.join(__dir, 'eventos.json');   // [{"data":"2026-12-19","titulo":"Prova 7,5 km","detalhe":"Solon de Lucena"}]
+  // eventos.json: [{"data":"2026-12-19","titulo":"Prova 7,5 km","detalhe":"Solon de Lucena","contagem":true}]
+  const extra = path.join(__dir, 'eventos.json');
   if (fs.existsSync(extra)) {
     for (const e of JSON.parse(fs.readFileSync(extra, 'utf8'))) {
       const [y, m, d] = e.data.split('-').map(Number);
-      eventos.push({ y, m, d, titulo: e.titulo, detalhe: e.detalhe || '' });
+      const ts = Date.UTC(y, m - 1, d, 3);
+      eventos.push({ y, m, d, ts, fimTs: ts + 86400e3, diaTodo: true, hora: '', titulo: e.titulo, local: e.detalhe || '',
+        recorrente: false, contagem: !!e.contagem });
     }
   }
-  const hojeK = chave(hoje.y, hoje.m, hoje.d);
-  return eventos.filter(e => chave(e.y, e.m, e.d) >= hojeK)
-    .sort((a, b) => chave(a.y, a.m, a.d).localeCompare(chave(b.y, b.m, b.d)));
+  const agoraMs = Date.now(), hojeK = chave(hoje.y, hoje.m, hoje.d);
+  // some o que já acabou hoje; dia todo fica até o fim do dia
+  const vistos = new Set();
+  return eventos
+    .filter(e => chave(e.y, e.m, e.d) >= hojeK && (e.diaTodo || e.fimTs > agoraMs || e.ts > agoraMs))
+    .sort((a, b) => chave(a.y, a.m, a.d).localeCompare(chave(b.y, b.m, b.d)) || (a.diaTodo ? -1 : b.diaTodo ? 1 : a.ts - b.ts))
+    .filter(e => { const k = chave(e.y, e.m, e.d) + e.hora + e.titulo; if (vistos.has(k)) return false; vistos.add(k); return true; });
 }
 
 // ---------- ícones (traço preto) ----------
@@ -141,18 +172,132 @@ const icone = (k, s) => `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fil
 const semEmoji = s => String(s).replace(/[\p{Extended_Pictographic}\u200D\uFE0F\u20E3\u{1F1E6}-\u{1F1FF}]/gu, '').replace(/\s+/g, ' ').trim();
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// ---------- layout ----------
-function markup({ hoje, c, evs, bat }) {
+// ---------- textos auxiliares ----------
+const TREINO_DIAS = (process.env.TREINO_DIAS ?? '2,4,6').split(',').filter(Boolean).map(Number); // 0=dom … 6=sáb
+const TREINO_HORA = +(process.env.TREINO_HORA ?? 5);
+const POR_PAGINA = 4;
+
+function rotuloDia(e, hoje) {
+  const diff = Math.round((Date.UTC(e.y, e.m - 1, e.d) - Date.UTC(hoje.y, hoje.m - 1, hoje.d)) / 86400e3);
+  if (diff === 0) return 'Hoje';
+  if (diff === 1) return 'Amanhã';
+  return `${DIAS3[dow(e.y, e.m, e.d)]} ${e.d}${e.m !== hoje.m ? '/' + String(e.m).padStart(2, '0') : ''}`;
+}
+function emQuanto(ms) {
+  const min = Math.round(ms / 60e3);
+  if (min < 60) return `em ${min} min`;
+  const h = Math.floor(min / 60), r = min % 60;
+  return h < 24 ? `em ${h}h${r ? String(r).padStart(2, '0') : ''}` : '';
+}
+function proximoCompromisso(evs, hoje) {
+  const e = evs.find(x => !x.diaTodo && x.ts > Date.now());
+  if (!e) return '';
+  const quando = emQuanto(e.ts - Date.now()) || `${rotuloDia(e, hoje).toLowerCase()} ${e.hora}`;
+  return { titulo: e.titulo, quando, hora: e.hora };
+}
+function avisoChuva(horas) {
+  const prox = horas.slice(0, 12);
+  if (!prox.length) return '';
+  const forte = prox.find(x => x.mm >= 4 || (x.prob >= 70 && x.mm >= 2));
+  if (forte) return `Chuva forte às ${forte.h}h`;
+  const prov = prox.find(x => x.prob >= 60 && x.mm >= 0.3);
+  if (prov) return `Chuva provável às ${prov.h}h`;
+  const max = Math.max(...prox.map(x => x.prob));
+  return max < 30 ? 'Sem chuva prevista' : 'Chance baixa de chuva';
+}
+function treino(c, hoje) {
+  if (!c || !TREINO_DIAS.length) return '';
+  const h = +hoje.hh, hojeDow = dow(hoje.y, hoje.m, hoje.d);
+  let alvo = null, quando = '';
+  if (TREINO_DIAS.includes(hojeDow) && h < TREINO_HORA) { alvo = hoje; quando = 'hoje'; }
+  else if (h >= 12 && TREINO_DIAS.includes((hojeDow + 1) % 7)) {
+    const t = new Date(Date.UTC(hoje.y, hoje.m - 1, hoje.d + 1)); alvo = { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; quando = 'amanhã';
+  }
+  if (!alvo) return '';
+  const x = c.horas.find(k => k.y === alvo.y && k.m === alvo.m && k.d === alvo.d && k.h === TREINO_HORA);
+  return x ? `Treino ${quando} ${TREINO_HORA}h: ${x.temp}° · chuva ${x.prob}% · vento ${x.vento} km/h` : '';
+}
+function contagens(evs, hoje) {
+  return evs.filter(e => e.contagem).slice(0, 1).map(e => {
+    const dias = Math.round((Date.UTC(e.y, e.m - 1, e.d) - Date.UTC(hoje.y, hoje.m - 1, hoje.d)) / 86400e3);
+    return dias === 0 ? `${e.titulo} é hoje!` : `${e.titulo} em ${dias} dia${dias > 1 ? 's' : ''}`;
+  })[0] || '';
+}
+
+// ---------- layout (posições fixas: as zonas de toque do Kindle dependem delas) ----------
+// y:   0–100 cabeçalho | 104–184 faixa de info | 200–500 relógio (desenhado pelo Kindle)
+//      504–588 data + botão LUZ | 625–945 clima | 985–1392 calendário + agenda / hora a hora
+export const ZONAS = {
+  luz: [800, 1072, 480, 610],
+  clima: [0, 1072, 615, 965],
+  agenda: [520, 1072, 975, 1448],
+  inferior: [0, 1072, 975, 1448],
+};
+
+const SOL = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 2v6M9 5l3-3 3 3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
+const LUA = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 8V2M9 5l3 3 3-3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
+
+function markup({ hoje, c, evs, bat, pag = 0, vista = '' }) {
   const ink = '#000', mid = '#444', line = '#888';
   const lbl = `font-family: Inter; font-size: 22px; font-weight: 600; letter-spacing: 2px; color: ${ink}`;
   const nomeDia = DIAS[dow(hoje.y, hoje.m, hoje.d)];
 
-  const comEvento = new Set(evs.filter(e => e.y === hoje.y && e.m === hoje.m).map(e => e.d));
+  // --- faixa de info (acima do relógio) ---
+  const prox = proximoCompromisso(evs, hoje);
+  const linha2 = [treino(c, hoje), contagens(evs, hoje)].filter(Boolean);
+  const faixa = `
+    <div style="display: flex; flex-direction: column; gap: 10px; height: 84px; margin-top: 18px">
+      <div style="display: flex; justify-content: space-between; align-items: center; font-family: Inter; font-size: 26px">
+        <div style="display: flex; align-items: center; gap: 10px">${c ? `${SOL}<span style="font-weight: 600">${c.nascer}</span><span style="width: 18px"></span>${LUA}<span style="font-weight: 600">${c.por}</span>` : ''}</div>
+        <div style="display: flex; gap: 10px">${prox ? `<span style="color: ${mid}">Próximo:</span><span style="font-weight: 600">${esc(prox.titulo).slice(0, 22)}</span><span style="color: ${mid}">${prox.quando}</span>` : ''}</div>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-family: Inter; font-size: 22px; color: ${mid}">
+        <span>${esc(linha2[0] || '')}</span><span style="font-weight: 600; color: ${ink}">${esc(linha2[1] || '')}</span>
+      </div>
+    </div>`;
+
+  // --- clima ---
+  const barras = c ? c.horas.slice(0, 12) : [];
+  const clima = c ? `
+    <div style="display: flex; align-items: center; gap: 26px; height: 118px">
+      ${icone(c.icone, 112)}
+      <div style="display: flex; flex-direction: column">
+        <div style="display: flex; font-family: Literata; font-weight: 600; font-size: 92px; line-height: 1">${c.temp}°</div>
+        <div style="display: flex; font-family: Inter; font-weight: 500; font-size: 26px">${c.txt}</div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px; margin-left: auto; font-family: Inter; font-size: 24px">
+        ${[['Máx / mín', `${c.max}° / ${c.min}°`], ['Chuva', `${c.chuva ?? '–'}%`], ['Vento', `${c.vento} km/h`], ['Umidade', `${c.umid}%`]]
+          .map(([k, v]) => `<div style="display: flex; gap: 16px"><div style="display: flex; width: 130px; color: ${mid}">${k}</div><div style="display: flex; font-weight: 700">${v}</div></div>`).join('')}
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <div style="display: flex; ${lbl}">CHUVA · PRÓXIMAS 12H</div>
+        <div style="display: flex; font-family: Inter; font-size: 24px; font-weight: 700">${avisoChuva(c.horas)}</div>
+      </div>
+      <div style="display: flex; align-items: flex-end; gap: 6px; height: 52px; border-bottom: 2px solid #000">
+        ${barras.map(x => `<div style="display: flex; flex: 1; height: ${Math.max(3, Math.round(x.prob / 100 * 52))}px; background: ${x.mm >= 2 ? '#000' : x.prob >= 50 ? '#555' : '#aaa'}"></div>`).join('')}
+      </div>
+      <div style="display: flex; gap: 6px; font-family: Inter; font-size: 18px; color: ${mid}">
+        ${barras.map((x, i) => `<div style="display: flex; flex: 1; justify-content: center">${i % 3 === 0 ? x.h + 'h' : ''}</div>`).join('')}
+      </div>
+    </div>
+    <div style="display: flex; border: 3px solid #000; border-radius: 14px; padding: 8px 0">
+      ${c.proximos.map((d, i) => `
+        <div style="display: flex; flex: 1; align-items: center; justify-content: center; gap: 10px; ${i ? `border-left: 2px solid ${line};` : ''}">
+          <div style="display: flex; ${lbl}">${d.nome.toUpperCase()}</div>
+          ${icone(d.icone, 40)}
+          <div style="display: flex; gap: 6px; font-family: Inter; font-size: 22px"><span style="font-weight: 700">${d.max}°</span><span>${d.min}°</span></div>
+        </div>`).join('')}
+    </div>` : `<div style="display: flex; height: 320px; align-items: center; font-family: Inter; font-size: 28px">Clima indisponível</div>`;
+
+  // --- calendário: marca só eventos que não se repetem ---
+  const comEvento = new Set(evs.filter(e => e.y === hoje.y && e.m === hoje.m && !e.recorrente).map(e => e.d));
   const primeiro = dow(hoje.y, hoje.m, 1), total = diasNoMes(hoje.y, hoje.m);
   const cells = [...Array(primeiro).fill(0), ...Array.from({ length: total }, (_, i) => i + 1)];
   while (cells.length % 7) cells.push(0);
   const cell = n => {
-    const base = 'width: 64px; height: 50px; display: flex; align-items: center; justify-content: center; font-family: Inter; font-size: 26px;';
+    const base = 'width: 64px; height: 44px; display: flex; align-items: center; justify-content: center; font-family: Inter; font-size: 25px;';
     if (!n) return `<div style="${base}"></div>`;
     if (n === hoje.d) return `<div style="${base} background: #000; color: #fff; border-radius: 10px; font-weight: 700">${n}</div>`;
     if (comEvento.has(n)) return `<div style="${base} font-weight: 700; text-decoration: underline">${n}</div>`;
@@ -161,43 +306,61 @@ function markup({ hoje, c, evs, bat }) {
   const semanas = [];
   for (let i = 0; i < cells.length; i += 7) semanas.push(`<div style="display: flex">${cells.slice(i, i + 7).map(cell).join('')}</div>`);
 
-  const prox = evs.slice(0, 4).map(e => `
-    <div style="display: flex; align-items: center; gap: 20px">
-      <div style="display: flex; width: 56px; font-family: Literata; font-weight: 700; font-size: 40px">${e.d}</div>
-      <div style="display: flex; flex-direction: column; width: 360px">
-        <div style="display: flex; font-family: Inter; font-weight: 600; font-size: 26px">${esc(e.titulo).slice(0, 26)}</div>
-        <div style="display: flex; font-family: Inter; font-size: 22px; color: ${mid}">${DIAS3[dow(e.y, e.m, e.d)]}${e.m !== hoje.m ? '/' + String(e.m).padStart(2, '0') : ''}${e.detalhe ? ' · ' + esc(e.detalhe).slice(0, 22) : ''}</div>
+  // --- agenda paginada ---
+  const paginas = Math.max(1, Math.ceil(evs.length / POR_PAGINA));
+  const p = ((pag % paginas) + paginas) % paginas;
+  const lista = evs.slice(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA).map(e => `
+    <div style="display: flex; align-items: center; gap: 18px; height: 66px">
+      <div style="display: flex; flex-direction: column; width: 104px">
+        <div style="display: flex; font-family: Literata; font-weight: 700; font-size: ${e.diaTodo ? 24 : 32}px; line-height: 1.1">${e.diaTodo ? 'dia todo' : e.hora}</div>
+        <div style="display: flex; font-family: Inter; font-size: 20px; font-weight: 600; color: ${mid}">${rotuloDia(e, hoje)}</div>
+      </div>
+      <div style="display: flex; flex-direction: column; width: 290px">
+        <div style="display: flex; font-family: Inter; font-weight: 600; font-size: 25px">${esc(e.titulo).slice(0, 22)}</div>
+        ${e.local ? `<div style="display: flex; font-family: Inter; font-size: 20px; color: ${mid}">${esc(e.local).slice(0, 26)}</div>` : ''}
       </div>
     </div>`).join('') || `<div style="display: flex; font-family: Inter; font-size: 24px; color: ${mid}">Sem compromissos</div>`;
 
-  const clima = c ? `
-    <div style="display: flex; align-items: center; gap: 32px; height: 150px">
-      ${icone(c.icone, 140)}
-      <div style="display: flex; flex-direction: column">
-        <div style="display: flex; font-family: Literata; font-weight: 600; font-size: 110px; line-height: 1">${c.temp}°</div>
-        <div style="display: flex; font-family: Inter; font-weight: 500; font-size: 28px">${c.txt}</div>
+  const inferiorNormal = `
+    <div style="display: flex; gap: 36px">
+      <div style="display: flex; flex-direction: column; gap: 10px; width: 448px">
+        <div style="display: flex; ${lbl}">${MESES[hoje.m - 1].toUpperCase()} ${hoje.y}</div>
+        <div style="display: flex">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<div style="display: flex; width: 64px; justify-content: center; ${lbl}">${x}</div>`).join('')}</div>
+        ${semanas.join('')}
       </div>
-      <div style="display: flex; flex-direction: column; gap: 8px; margin-left: auto; font-family: Inter; font-size: 26px">
-        ${[['Máx / mín', `${c.max}° / ${c.min}°`], ['Chuva', `${c.chuva ?? '–'}%`], ['Vento', `${c.vento} km/h`], ['Umidade', `${c.umid}%`]]
-          .map(([k, v]) => `<div style="display: flex; gap: 18px"><div style="display: flex; width: 140px; color: ${mid}">${k}</div><div style="display: flex; font-weight: 700">${v}</div></div>`).join('')}
+      <div style="display: flex; flex-direction: column; gap: 12px; border-left: 2px solid ${line}; padding-left: 30px; flex: 1">
+        <div style="display: flex; justify-content: space-between; ${lbl}"><span>PRÓXIMOS</span><span style="font-weight: 500">${paginas > 1 ? `${p + 1}/${paginas}  ›` : ''}</span></div>
+        ${lista}
       </div>
-    </div>
-    <div style="display: flex; border: 3px solid #000; border-radius: 16px; padding: 12px 0">
-      ${c.proximos.map((d, i) => `
-        <div style="display: flex; flex: 1; flex-direction: column; align-items: center; gap: 6px; ${i ? `border-left: 2px solid ${line};` : ''}">
-          <div style="display: flex; ${lbl}">${d.nome.toUpperCase()}</div>
-          ${icone(d.icone, 56)}
-          <div style="display: flex; gap: 10px; font-family: Inter; font-size: 26px"><span style="font-weight: 700">${d.max}°</span><span>${d.min}°</span></div>
-        </div>`).join('')}
-    </div>` : `<div style="display: flex; height: 150px; align-items: center; font-family: Inter; font-size: 28px">Clima indisponível</div>`;
+    </div>`;
+
+  // --- vista hora a hora (toque no clima) ---
+  const hh = c ? c.horas.slice(0, 12) : [];
+  const linhaHora = x => `
+    <div style="display: flex; align-items: center; gap: 16px; height: 54px; font-family: Inter; font-size: 26px">
+      <div style="display: flex; width: 70px; font-weight: 700">${x.h}h</div>
+      ${icone(x.icone, 40)}
+      <div style="display: flex; width: 70px; font-weight: 600">${x.temp}°</div>
+      <div style="display: flex; width: 150px; color: ${x.prob >= 50 ? ink : mid}; font-weight: ${x.prob >= 50 ? 700 : 400}">${x.prob}%${x.mm >= 0.1 ? ` · ${x.mm.toFixed(1).replace('.', ',')}` : ''}</div>
+    </div>`;
+  const inferiorHoras = `
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; justify-content: space-between; ${lbl}"><span>PREVISÃO HORA A HORA</span><span style="font-weight: 500">TOQUE PARA VOLTAR</span></div>
+      <div style="display: flex; gap: 40px">
+        <div style="display: flex; flex-direction: column; flex: 1">${hh.slice(0, 6).map(linhaHora).join('')}</div>
+        <div style="display: flex; flex-direction: column; flex: 1; border-left: 2px solid ${line}; padding-left: 30px">${hh.slice(6, 12).map(linhaHora).join('')}</div>
+      </div>
+      <div style="display: flex; font-family: Inter; font-size: 20px; color: ${mid}">Chuva: chance % · milímetros na hora</div>
+    </div>`;
 
   return `
-  <div style="width: ${CFG.width}px; height: ${CFG.height}px; display: flex; flex-direction: column; background: #fff; color: ${ink}; padding: 56px 64px; box-sizing: border-box">
+  <div style="width: ${CFG.width}px; height: ${CFG.height}px; display: flex; flex-direction: column; background: #fff; color: ${ink}; padding: 56px 64px 0; box-sizing: border-box">
     <div style="display: flex; justify-content: space-between; height: 30px; ${lbl}">
       <div style="display: flex">${esc(CFG.cidade).toUpperCase()}</div>
       <div style="display: flex; font-weight: 500">ATUALIZADO ${hoje.hh}:${hoje.mm}${bat ? ' · BATERIA ' + bat + '%' : ''}</div>
     </div>
-    <div style="display: flex; height: ${CLOCK_BOX.height}px; margin-top: ${CLOCK_BOX.top - 56 - 30}px"></div>
+    ${faixa}
+    <div style="display: flex; height: ${CLOCK_BOX.top + CLOCK_BOX.height - 188}px"></div>
     <div style="display: flex; align-items: center; justify-content: space-between; height: 84px; margin-top: 4px">
       <div style="display: flex; font-family: Literata; font-size: 48px">${nomeDia}, ${hoje.d} de ${MESES[hoje.m - 1]}</div>
       <div style="display: flex; align-items: center; gap: 12px; height: 76px; padding: 0 26px; border: 3px solid #000; border-radius: 38px; font-family: Inter; font-weight: 600; font-size: 24px; letter-spacing: 2px">
@@ -205,39 +368,29 @@ function markup({ hoje, c, evs, bat }) {
         LUZ
       </div>
     </div>
-    <div style="display: flex; height: 5px; background: #000; margin: 20px 0"></div>
-    <div style="display: flex; flex-direction: column; gap: 28px">${clima}</div>
-    <div style="display: flex; height: 5px; background: #000; margin: 22px 0"></div>
-    <div style="display: flex; gap: 40px">
-      <div style="display: flex; flex-direction: column; gap: 12px; width: 448px">
-        <div style="display: flex; ${lbl}">${MESES[hoje.m - 1].toUpperCase()} ${hoje.y}</div>
-        <div style="display: flex">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<div style="display: flex; width: 64px; justify-content: center; ${lbl}">${x}</div>`).join('')}</div>
-        ${semanas.join('')}
-      </div>
-      <div style="display: flex; flex-direction: column; gap: 22px; border-left: 2px solid ${line}; padding-left: 36px; flex: 1">
-        <div style="display: flex; ${lbl}">PRÓXIMOS</div>
-        ${prox}
-      </div>
-    </div>
+    <div style="display: flex; height: 5px; background: #000; margin: 16px 0"></div>
+    <div style="display: flex; flex-direction: column; gap: 16px">${clima}</div>
+    <div style="display: flex; height: 5px; background: #000; margin: 18px 0"></div>
+    ${vista === 'horas' ? inferiorHoras : inferiorNormal}
   </div>`;
 }
 
-export async function renderPainel({ bat } = {}) {
+export async function renderPainel({ bat, pag = 0, vista = '' } = {}) {
   const hoje = agora();
   const [c, evs] = await Promise.all([
     clima().catch(e => (console.error('clima falhou:', e.message), null)),
     agenda(hoje),
   ]);
-  const svg = await satori(html(markup({ hoje, c, evs, bat })), { width: CFG.width, height: CFG.height, fonts: FONTS });
+  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista })), { width: CFG.width, height: CFG.height, fonts: FONTS });
   const png = new Resvg(svg, { background: '#fff' }).render().asPng();
   // 8 bits em tons de cinza: o formato que o e-ink e o FBInk mostram direto
   return sharp(png).flatten({ background: '#fff' }).grayscale().toColourspace('b-w').png({ compressionLevel: 9 }).toBuffer();
 }
 
 // ---------- servidor ----------
-let cache = { at: 0, buf: null };
+const cache = new Map();
 if (process.argv[2] === 'render') {
-  fs.writeFileSync(process.argv[3] || 'painel.png', await renderPainel({ bat: 82 }));
+  fs.writeFileSync(process.argv[3] || 'painel.png', await renderPainel({ bat: 82, pag: +(process.argv[5] || 0), vista: process.argv[4] || '' }));
   console.log('ok');
 } else {
   http.createServer(async (req, res) => {
@@ -246,8 +399,14 @@ if (process.argv[2] === 'render') {
     try {
       if (u.pathname === '/painel.png') {
         const bat = (u.searchParams.get('bat') || '').replace(/\D/g, '').slice(0, 3);
-        if (!cache.buf || Date.now() - cache.at > 60e3 || bat) cache = { at: Date.now(), buf: await renderPainel({ bat }) };
-        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(cache.buf);
+        const pag = +(u.searchParams.get('pag') || 0) || 0;
+        const vista = u.searchParams.get('vista') === 'horas' ? 'horas' : '';
+        const k = `${bat}|${pag}|${vista}`, hit = cache.get(k);
+        let buf = hit && Date.now() - hit.at < 60e3 ? hit.buf : null;
+        if (!buf) { buf = await renderPainel({ bat, pag, vista }); cache.clear(); cache.set(k, { at: Date.now(), buf }); }
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(buf);
+      } else if (u.pathname === '/zonas.txt') {     // áreas de toque: nome x1 x2 y1 y2
+        res.writeHead(200, { 'Content-Type': 'text/plain' }).end(Object.entries(ZONAS).map(([n, z]) => `${n} ${z.join(' ')}`).join('\n') + '\n');
       } else if (u.pathname === '/hora') {          // o Kindle acerta o relógio por aqui (UTC)
         res.writeHead(200, { 'Content-Type': 'text/plain' }).end(new Date().toISOString().slice(0, 19).replace('T', ' '));
       } else if (u.pathname === '/relogio.json') {
