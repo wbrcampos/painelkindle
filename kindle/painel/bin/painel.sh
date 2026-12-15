@@ -127,7 +127,7 @@ escutar_toque() {
   [ -n "$DEV" ] || { log "ERRO: tela de toque nao encontrada"; return; }
   log "tela de toque: $DEV ($NOME)"
   command -v od >/dev/null 2>&1 || log "ERRO: comando od nao existe"
-  x=-1; y=-1; ultimo=0; brutos=0
+  x=-1; y=-1; novo=0; ultimo=0; brutos=0
   while true; do
     # lê um bloco (múltiplo de 16 e de 24 bytes: serve para os dois formatos de evento)
     raw=$(dd if="$DEV" bs=96 count=1 2>/dev/null | od -An -v -tu2 | tr -s ' \n' '  ')
@@ -139,18 +139,21 @@ escutar_toque() {
             for (i = 0; i + sz <= n; i += sz) { v = w[i+sz-2] + w[i+sz-1] * 65536; if (v >= 2147483648) v -= 4294967296
               print w[i+sz-4], w[i+sz-3], v } }' > /tmp/painel_ev
     while read tipo cod val; do
-      if [ "$tipo" = 3 ]; then
-        { [ "$cod" = 53 ] || [ "$cod" = 0 ]; } && [ $x -lt 0 ] && x=$val
-        { [ "$cod" = 54 ] || [ "$cod" = 1 ]; } && [ $y -lt 0 ] && y=$val
-      elif [ "$tipo" = 0 ] && [ $x -ge 0 ] && [ $y -ge 0 ]; then
+      if [ "$tipo" = 3 ] && [ "$cod" = 57 ]; then          # ABS_MT_TRACKING_ID: novo dedo (>=0) ou dedo levantado (-1)
+        if [ "$val" -ge 0 ]; then novo=1; x=-1; y=-1; else novo=0; fi
+      elif [ "$tipo" = 1 ] && [ "$cod" = 330 ]; then       # BTN_TOUCH (telas sem tracking id)
+        if [ "$val" = 1 ]; then novo=1; x=-1; y=-1; else novo=0; fi
+      elif [ "$tipo" = 3 ]; then
+        { [ "$cod" = 53 ] || [ "$cod" = 0 ]; } && x=$val
+        { [ "$cod" = 54 ] || [ "$cod" = 1 ]; } && y=$val
+      elif [ "$tipo" = 0 ] && [ "$novo" = 1 ] && [ $x -ge 0 ] && [ $y -ge 0 ]; then
+        novo=0                                             # um toque = primeira posição do dedo
         agora=$(date +%s)
-        if [ $((agora - ultimo)) -ge 2 ]; then
+        if [ $((agora - ultimo)) -ge 1 ]; then
           log "toque em $x,$y"
           tocar "$(zona_de $x $y)"
-          ultimo=$agora
+          ultimo=$(date +%s)
         fi
-      elif [ "$tipo" = 1 ] && [ "$cod" = 330 ] && [ "$val" = 0 ]; then
-        x=-1; y=-1                                 # dedo levantado
       fi
     done < /tmp/painel_ev
   done
