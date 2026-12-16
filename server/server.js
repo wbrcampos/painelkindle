@@ -247,10 +247,11 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
   // layout 'lista': o próximo compromisso já aparece na lista (com "em 2h20"), então a faixa fica só com sol, treino e prova
   const prox = layout === 'lista' ? '' : proximoCompromisso(evs, hoje);
   const treinoTxt = treino(c, hoje), provaTxt = contagens(evs, hoje);
-  const ladoDireito1 = prox
-    ? `<span style="color: ${mid}">Próximo:</span><span style="font-weight: 600">${esc(prox.titulo).slice(0, 22)}</span><span style="color: ${mid}">${prox.quando}</span>`
+  // layout 'lista': nada de eventos no topo (eles ficam na lista), só o sol
+  const ladoDireito1 = layout === 'lista' ? ''
+    : prox ? `<span style="color: ${mid}">Próximo:</span><span style="font-weight: 600">${esc(prox.titulo).slice(0, 22)}</span><span style="color: ${mid}">${prox.quando}</span>`
     : provaTxt ? `<span style="font-weight: 700">${esc(provaTxt)}</span>` : '';
-  const linha2 = prox ? [treinoTxt, provaTxt] : [treinoTxt, ''];
+  const linha2 = layout === 'lista' ? ['', ''] : prox ? [treinoTxt, provaTxt] : [treinoTxt, ''];
   const faixa = `
     <div style="display: flex; flex-direction: column; gap: 10px; height: 84px; margin-top: 18px">
       <div style="display: flex; justify-content: space-between; align-items: center; font-family: Inter; font-size: 26px">
@@ -357,6 +358,15 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
     return r === 'Hoje' || r === 'Amanhã' ? `${r.toUpperCase()} · ${DIAS[dow(e.y, e.m, e.d)].toUpperCase()} ${e.d}` : `${DIAS[dow(e.y, e.m, e.d)].toUpperCase()} ${e.d}${e.m !== hoje.m ? ' DE ' + MESES[e.m - 1].toUpperCase() : ''}`;
   };
   const proxEv = evs.find(x => !x.diaTodo && x.ts > Date.now());
+  // previsão na hora do compromisso (dia todo: meio-dia); some se estiver além da previsão disponível
+  const climaEv = e => {
+    if (!c) return '';
+    const h = e.diaTodo ? 12 : +e.hora.slice(0, 2);
+    const x = c.horas.find(k => k.y === e.y && k.m === e.m && k.d === e.d && k.h === h);
+    if (!x) return '';
+    return `<div style="display: flex; align-items: center; gap: 8px; width: 150px; justify-content: flex-end; font-family: Inter; font-size: 22px">
+      ${icone(x.icone, 32)}<span style="font-weight: 700">${x.temp}°</span><span style="color: ${x.prob >= 50 ? ink : mid}; font-weight: ${x.prob >= 50 ? 700 : 400}">${x.prob}%</span></div>`;
+  };
   const inferiorLista = `
     <div style="display: flex; flex-direction: column">
       <div style="display: flex; justify-content: space-between; height: 30px; ${lbl}"><span>PRÓXIMOS COMPROMISSOS</span><span style="font-weight: 500">${paginasLista.length > 1 ? `${pl + 1}/${paginasLista.length}  ›` : ''}</span></div>
@@ -365,10 +375,11 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
         <div style="display: flex; align-items: center; gap: 24px; height: ${ALT_LINHA}px; border-bottom: 1px solid #ccc">
           <div style="display: flex; width: 120px; font-family: Literata; font-weight: 700; font-size: ${e.diaTodo ? 22 : 30}px">${e.diaTodo ? 'dia todo' : e.hora}</div>
           <div style="display: flex; flex: 1; align-items: baseline; gap: 14px; overflow: hidden">
-            <span style="font-family: Inter; font-weight: 600; font-size: 27px">${esc(e.titulo).slice(0, 34)}</span>
-            ${e.local ? `<span style="font-family: Inter; font-size: 22px; color: ${mid}">${esc(e.local).slice(0, 26)}</span>` : ''}
+            <span style="font-family: Inter; font-weight: 600; font-size: 27px">${esc(e.titulo).slice(0, 28)}</span>
+            ${e.local ? `<span style="font-family: Inter; font-size: 22px; color: ${mid}">${esc(e.local).slice(0, 18)}</span>` : ''}
           </div>
           ${e === proxEv && emQuanto(e.ts - Date.now()) ? `<div style="display: flex; padding: 4px 14px; background: #000; color: #fff; border-radius: 18px; font-family: Inter; font-weight: 700; font-size: 22px">${emQuanto(e.ts - Date.now())}</div>` : ''}
+          ${climaEv(e)}
         </div>`).join('') || `<div style="display: flex; padding-top: 20px; font-family: Inter; font-size: 26px; color: ${mid}">Nenhum compromisso nos próximos dias</div>`}
     </div>`;
 

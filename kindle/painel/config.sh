@@ -19,4 +19,4 @@ RELOGIO_ALTURA=400
 RELOGIO_LIMPA_TOP=200              # faixa apagada a cada minuto (acima dela ficam nascer/pôr do sol etc.)
 RELOGIO_LIMPA_ALTURA=300
 RELOGIO_LARGURA=944
-RELOGIO_PX=480                     # tamanho da fonte do FBInk (aumente/diminua a gosto)
+RELOGIO_PX=420                     # tamanho da fonte do FBInk (aumente/diminua a gosto)
