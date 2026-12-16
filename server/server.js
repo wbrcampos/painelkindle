@@ -29,6 +29,9 @@ const CFG = {
   width: 1072, height: 1448,                       // Kindle Paperwhite 4 (300 ppi)
 };
 export const CLOCK_BOX = { top: 100, left: 64, width: 944, height: 400 };
+// layout 'lista': topo com uma linha só e hora menor → tudo abaixo da hora sobe SOBE px
+const SOBE = 116;
+const desloc = layout => (layout === 'lista' ? SOBE : 0);
 
 const font = (pkg, f) => fs.readFileSync(path.join(__dir, 'node_modules/@fontsource', pkg, 'files', f));
 const FONTS = [
@@ -253,14 +256,14 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
     : provaTxt ? `<span style="font-weight: 700">${esc(provaTxt)}</span>` : '';
   const linha2 = layout === 'lista' ? ['', ''] : prox ? [treinoTxt, provaTxt] : [treinoTxt, ''];
   const faixa = `
-    <div style="display: flex; flex-direction: column; gap: 10px; height: 84px; margin-top: 18px">
+    <div style="display: flex; flex-direction: column; gap: 10px; height: ${layout === 'lista' ? 36 : 84}px; margin-top: ${layout === 'lista' ? 14 : 18}px">
       <div style="display: flex; justify-content: space-between; align-items: center; font-family: Inter; font-size: 26px">
         <div style="display: flex; align-items: center; gap: 10px">${c ? `${SOL}<span style="font-weight: 600">${c.nascer}</span><span style="width: 18px"></span>${LUA}<span style="font-weight: 600">${c.por}</span>` : ''}</div>
         <div style="display: flex; gap: 10px">${ladoDireito1}</div>
       </div>
-      <div style="display: flex; justify-content: space-between; font-family: Inter; font-size: 22px; color: ${mid}">
+      ${layout === 'lista' ? '' : `<div style="display: flex; justify-content: space-between; font-family: Inter; font-size: 22px; color: ${mid}">
         <span>${esc(linha2[0] || '')}</span><span style="font-weight: 600; color: ${ink}">${esc(linha2[1] || '')}</span>
-      </div>
+      </div>`}
     </div>`;
 
   // --- clima ---
@@ -342,7 +345,7 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
     </div>`;
 
   // --- layout 'lista': só os eventos, agrupados por dia, largura total ---
-  const ALT_TITULO = 46, ALT_LINHA = 50, ORCAMENTO = 350;   // cabe na área de baixo (≈ y 985–1390)
+  const ALT_TITULO = 46, ALT_LINHA = 50, ORCAMENTO = 350 + SOBE;   // cabe na área de baixo (≈ y 870–1390)
   const paginasLista = [];
   { let atual = [], usado = 0, diaAnt = '';
     for (const e of evs) {
@@ -409,7 +412,7 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
       <div style="display: flex; font-weight: 500">ATUALIZADO ${hoje.hh}:${hoje.mm}${bat ? ' · BATERIA ' + bat + '%' : ''}</div>
     </div>
     ${faixa}
-    <div style="display: flex; height: ${CLOCK_BOX.top + CLOCK_BOX.height - 188}px"></div>
+    <div style="display: flex; height: ${layout === 'lista' ? CLOCK_BOX.top + CLOCK_BOX.height - 136 - SOBE : CLOCK_BOX.top + CLOCK_BOX.height - 188}px"></div>
     <div style="display: flex; align-items: center; justify-content: space-between; height: 84px; margin-top: 4px">
       <div style="display: flex; font-family: Literata; font-size: 48px">${nomeDia}, ${hoje.d} de ${MESES[hoje.m - 1]}</div>
       <div style="display: flex; align-items: center; gap: 12px; height: 76px; padding: 0 26px; border: 3px solid #000; border-radius: 38px; font-family: Inter; font-weight: 600; font-size: 24px; letter-spacing: 2px">
@@ -455,7 +458,9 @@ if (process.argv[2] === 'render') {
         if (!buf) { buf = await renderPainel({ bat, pag, vista }); cache.clear(); cache.set(k, { at: Date.now(), buf }); }
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(buf);
       } else if (u.pathname === '/zonas.txt') {     // áreas de toque: nome x1 x2 y1 y2
-        res.writeHead(200, { 'Content-Type': 'text/plain' }).end(Object.entries(ZONAS).map(([n, z]) => `${n} ${z.join(' ')}`).join('\n') + '\n');
+        const d = desloc(LAYOUT);
+        res.writeHead(200, { 'Content-Type': 'text/plain' }).end(Object.entries(ZONAS)
+          .map(([n, [x1, x2, y1, y2]]) => `${n} ${x1} ${x2} ${y1 - d} ${n === 'agenda' || n === 'inferior' ? y2 : y2 - d}`).join('\n') + '\n');
       } else if (u.pathname === '/hora') {          // o Kindle acerta o relógio por aqui (UTC)
         res.writeHead(200, { 'Content-Type': 'text/plain' }).end(new Date().toISOString().slice(0, 19).replace('T', ' '));
       } else if (u.pathname === '/relogio.json') {

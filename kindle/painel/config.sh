@@ -13,10 +13,10 @@ BOTAO_Y1=460
 BOTAO_Y2=640
 
 # Área do relógio — igual a CLOCK_BOX do server.js (pixels da tela 1072x1448)
-RELOGIO_TOP=100
+RELOGIO_TOP=32                     # layout lista (no layout calendário: 100)
 RELOGIO_LEFT=64
 RELOGIO_ALTURA=400
-RELOGIO_LIMPA_TOP=200              # faixa apagada a cada minuto (acima dela ficam nascer/pôr do sol etc.)
-RELOGIO_LIMPA_ALTURA=300
+RELOGIO_LIMPA_TOP=145              # faixa apagada a cada minuto (lista: 145 / calendário: 200)
+RELOGIO_LIMPA_ALTURA=230           # (lista: 230 / calendário: 300)
 RELOGIO_LARGURA=944
 RELOGIO_PX=420                     # tamanho da fonte do FBInk (aumente/diminua a gosto)
