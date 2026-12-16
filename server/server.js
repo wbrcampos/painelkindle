@@ -244,13 +244,18 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
   const nomeDia = DIAS[dow(hoje.y, hoje.m, hoje.d)];
 
   // --- faixa de info (acima do relógio) ---
-  const prox = proximoCompromisso(evs, hoje);
-  const linha2 = [treino(c, hoje), contagens(evs, hoje)].filter(Boolean);
+  // layout 'lista': o próximo compromisso já aparece na lista (com "em 2h20"), então a faixa fica só com sol, treino e prova
+  const prox = layout === 'lista' ? '' : proximoCompromisso(evs, hoje);
+  const treinoTxt = treino(c, hoje), provaTxt = contagens(evs, hoje);
+  const ladoDireito1 = prox
+    ? `<span style="color: ${mid}">Próximo:</span><span style="font-weight: 600">${esc(prox.titulo).slice(0, 22)}</span><span style="color: ${mid}">${prox.quando}</span>`
+    : provaTxt ? `<span style="font-weight: 700">${esc(provaTxt)}</span>` : '';
+  const linha2 = prox ? [treinoTxt, provaTxt] : [treinoTxt, ''];
   const faixa = `
     <div style="display: flex; flex-direction: column; gap: 10px; height: 84px; margin-top: 18px">
       <div style="display: flex; justify-content: space-between; align-items: center; font-family: Inter; font-size: 26px">
         <div style="display: flex; align-items: center; gap: 10px">${c ? `${SOL}<span style="font-weight: 600">${c.nascer}</span><span style="width: 18px"></span>${LUA}<span style="font-weight: 600">${c.por}</span>` : ''}</div>
-        <div style="display: flex; gap: 10px">${prox ? `<span style="color: ${mid}">Próximo:</span><span style="font-weight: 600">${esc(prox.titulo).slice(0, 22)}</span><span style="color: ${mid}">${prox.quando}</span>` : ''}</div>
+        <div style="display: flex; gap: 10px">${ladoDireito1}</div>
       </div>
       <div style="display: flex; justify-content: space-between; font-family: Inter; font-size: 22px; color: ${mid}">
         <span>${esc(linha2[0] || '')}</span><span style="font-weight: 600; color: ${ink}">${esc(linha2[1] || '')}</span>
@@ -351,6 +356,7 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
     const r = rotuloDia(e, hoje);
     return r === 'Hoje' || r === 'Amanhã' ? `${r.toUpperCase()} · ${DIAS[dow(e.y, e.m, e.d)].toUpperCase()} ${e.d}` : `${DIAS[dow(e.y, e.m, e.d)].toUpperCase()} ${e.d}${e.m !== hoje.m ? ' DE ' + MESES[e.m - 1].toUpperCase() : ''}`;
   };
+  const proxEv = evs.find(x => !x.diaTodo && x.ts > Date.now());
   const inferiorLista = `
     <div style="display: flex; flex-direction: column">
       <div style="display: flex; justify-content: space-between; height: 30px; ${lbl}"><span>PRÓXIMOS COMPROMISSOS</span><span style="font-weight: 500">${paginasLista.length > 1 ? `${pl + 1}/${paginasLista.length}  ›` : ''}</span></div>
@@ -362,6 +368,7 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
             <span style="font-family: Inter; font-weight: 600; font-size: 27px">${esc(e.titulo).slice(0, 34)}</span>
             ${e.local ? `<span style="font-family: Inter; font-size: 22px; color: ${mid}">${esc(e.local).slice(0, 26)}</span>` : ''}
           </div>
+          ${e === proxEv && emQuanto(e.ts - Date.now()) ? `<div style="display: flex; padding: 4px 14px; background: #000; color: #fff; border-radius: 18px; font-family: Inter; font-weight: 700; font-size: 22px">${emQuanto(e.ts - Date.now())}</div>` : ''}
         </div>`).join('') || `<div style="display: flex; padding-top: 20px; font-family: Inter; font-size: 26px; color: ${mid}">Nenhum compromisso nos próximos dias</div>`}
     </div>`;
 
