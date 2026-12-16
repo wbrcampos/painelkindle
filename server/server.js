@@ -176,6 +176,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const TREINO_DIAS = (process.env.TREINO_DIAS ?? '2,4,6').split(',').filter(Boolean).map(Number); // 0=dom … 6=sáb
 const TREINO_HORA = +(process.env.TREINO_HORA ?? 5);
 const POR_PAGINA = 4;
+const LAYOUT = process.env.LAYOUT_AGENDA || 'calendario';   // 'calendario' ou 'lista' (só os eventos, sem o mês)
 
 function rotuloDia(e, hoje) {
   const diff = Math.round((Date.UTC(e.y, e.m - 1, e.d) - Date.UTC(hoje.y, hoje.m - 1, hoje.d)) / 86400e3);
@@ -237,7 +238,7 @@ export const ZONAS = {
 const SOL = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 2v6M9 5l3-3 3 3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
 const LUA = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 8V2M9 5l3 3 3-3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
 
-function markup({ hoje, c, evs, bat, pag = 0, vista = '' }) {
+function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
   const ink = '#000', mid = '#444', line = '#888';
   const lbl = `font-family: Inter; font-size: 22px; font-weight: 600; letter-spacing: 2px; color: ${ink}`;
   const nomeDia = DIAS[dow(hoje.y, hoje.m, hoje.d)];
@@ -334,6 +335,36 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '' }) {
       </div>
     </div>`;
 
+  // --- layout 'lista': só os eventos, agrupados por dia, largura total ---
+  const ALT_TITULO = 46, ALT_LINHA = 50, ORCAMENTO = 350;   // cabe na área de baixo (≈ y 985–1390)
+  const paginasLista = [];
+  { let atual = [], usado = 0, diaAnt = '';
+    for (const e of evs) {
+      const dk = chave(e.y, e.m, e.d), custo = ALT_LINHA + (dk !== diaAnt ? ALT_TITULO : 0);
+      if (usado + custo > ORCAMENTO && atual.length) { paginasLista.push(atual); atual = []; usado = 0; diaAnt = ''; }
+      const novoDia = dk !== diaAnt;
+      atual.push({ e, novoDia }); usado += ALT_LINHA + (novoDia ? ALT_TITULO : 0); diaAnt = dk;
+    }
+    if (atual.length) paginasLista.push(atual); }
+  const pl = paginasLista.length ? ((pag % paginasLista.length) + paginasLista.length) % paginasLista.length : 0;
+  const rotuloGrupo = e => {
+    const r = rotuloDia(e, hoje);
+    return r === 'Hoje' || r === 'Amanhã' ? `${r.toUpperCase()} · ${DIAS[dow(e.y, e.m, e.d)].toUpperCase()} ${e.d}` : `${DIAS[dow(e.y, e.m, e.d)].toUpperCase()} ${e.d}${e.m !== hoje.m ? ' DE ' + MESES[e.m - 1].toUpperCase() : ''}`;
+  };
+  const inferiorLista = `
+    <div style="display: flex; flex-direction: column">
+      <div style="display: flex; justify-content: space-between; height: 30px; ${lbl}"><span>PRÓXIMOS COMPROMISSOS</span><span style="font-weight: 500">${paginasLista.length > 1 ? `${pl + 1}/${paginasLista.length}  ›` : ''}</span></div>
+      ${(paginasLista[pl] || []).map(({ e, novoDia }) => `
+        ${novoDia ? `<div style="display: flex; align-items: flex-end; height: ${ALT_TITULO}px; padding-bottom: 6px; border-bottom: 2px solid #000; font-family: Inter; font-size: 22px; font-weight: 700; letter-spacing: 2px">${rotuloGrupo(e)}</div>` : ''}
+        <div style="display: flex; align-items: center; gap: 24px; height: ${ALT_LINHA}px; border-bottom: 1px solid #ccc">
+          <div style="display: flex; width: 120px; font-family: Literata; font-weight: 700; font-size: ${e.diaTodo ? 22 : 30}px">${e.diaTodo ? 'dia todo' : e.hora}</div>
+          <div style="display: flex; flex: 1; align-items: baseline; gap: 14px; overflow: hidden">
+            <span style="font-family: Inter; font-weight: 600; font-size: 27px">${esc(e.titulo).slice(0, 34)}</span>
+            ${e.local ? `<span style="font-family: Inter; font-size: 22px; color: ${mid}">${esc(e.local).slice(0, 26)}</span>` : ''}
+          </div>
+        </div>`).join('') || `<div style="display: flex; padding-top: 20px; font-family: Inter; font-size: 26px; color: ${mid}">Nenhum compromisso nos próximos dias</div>`}
+    </div>`;
+
   // --- vista hora a hora (toque no clima) ---
   const hh = c ? c.horas.slice(0, 12) : [];
   const linhaHora = x => `
@@ -371,17 +402,17 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '' }) {
     <div style="display: flex; height: 5px; background: #000; margin: 16px 0"></div>
     <div style="display: flex; flex-direction: column; gap: 16px">${clima}</div>
     <div style="display: flex; height: 5px; background: #000; margin: 18px 0"></div>
-    ${vista === 'horas' ? inferiorHoras : inferiorNormal}
+    ${vista === 'horas' ? inferiorHoras : layout === 'lista' ? inferiorLista : inferiorNormal}
   </div>`;
 }
 
-export async function renderPainel({ bat, pag = 0, vista = '' } = {}) {
+export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT } = {}) {
   const hoje = agora();
   const [c, evs] = await Promise.all([
     clima().catch(e => (console.error('clima falhou:', e.message), null)),
     agenda(hoje),
   ]);
-  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista })), { width: CFG.width, height: CFG.height, fonts: FONTS });
+  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista, layout })), { width: CFG.width, height: CFG.height, fonts: FONTS });
   const png = new Resvg(svg, { background: '#fff' }).render().asPng();
   // 8 bits em tons de cinza: o formato que o e-ink e o FBInk mostram direto
   return sharp(png).flatten({ background: '#fff' }).grayscale().toColourspace('b-w').png({ compressionLevel: 9 }).toBuffer();
@@ -390,7 +421,7 @@ export async function renderPainel({ bat, pag = 0, vista = '' } = {}) {
 // ---------- servidor ----------
 const cache = new Map();
 if (process.argv[2] === 'render') {
-  fs.writeFileSync(process.argv[3] || 'painel.png', await renderPainel({ bat: 82, pag: +(process.argv[5] || 0), vista: process.argv[4] || '' }));
+  fs.writeFileSync(process.argv[3] || 'painel.png', await renderPainel({ bat: 82, pag: +(process.argv[5] || 0), vista: process.argv[4] || '', layout: process.argv[6] || LAYOUT }));
   console.log('ok');
 } else {
   http.createServer(async (req, res) => {
