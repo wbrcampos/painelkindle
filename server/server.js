@@ -30,7 +30,7 @@ const CFG = {
 };
 export const CLOCK_BOX = { top: 100, left: 64, width: 944, height: 400 };
 // layout 'lista': topo com uma linha só e hora menor → tudo abaixo da hora sobe SOBE px
-const SOBE = 116;
+const SOBE = 86;    // 30px a menos que antes: folga entre a hora e a data
 const desloc = layout => (layout === 'lista' ? SOBE : 0);
 
 const font = (pkg, f) => fs.readFileSync(path.join(__dir, 'node_modules/@fontsource', pkg, 'files', f));
