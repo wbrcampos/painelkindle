@@ -12,6 +12,7 @@ import { html } from 'satori-html';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import ical from 'node-ical';
+import { abrirDb, rotaClimaPublica, tratarClima } from './clima.js';
 
 // Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
 dns.setDefaultResultOrder('ipv4first');
@@ -441,14 +442,13 @@ export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT }
 
 // ---------- servidor ----------
 const cache = new Map();
-if (process.argv[2] === 'render') {
-  fs.writeFileSync(process.argv[3] || 'painel.png', await renderPainel({ bat: 82, pag: +(process.argv[5] || 0), vista: process.argv[4] || '', layout: process.argv[6] || LAYOUT }));
-  console.log('ok');
-} else {
-  http.createServer(async (req, res) => {
+export function criarServidor() {
+  return http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
-    if (CFG.token && u.searchParams.get('t') !== CFG.token) { res.writeHead(403).end(); return; }
+    // POST da estação usa só X-Device-Token; as demais rotas seguem o PAINEL_TOKEN.
+    if (!rotaClimaPublica(req, u) && CFG.token && u.searchParams.get('t') !== CFG.token) { res.writeHead(403).end(); return; }
     try {
+      if (await tratarClima(req, res, u)) return;
       if (u.pathname === '/painel.png') {
         const bat = (u.searchParams.get('bat') || '').replace(/\D/g, '').slice(0, 3);
         const pag = +(u.searchParams.get('pag') || 0) || 0;
@@ -470,5 +470,16 @@ if (process.argv[2] === 'render') {
           .end(`<h1>Painel do Kindle: ok</h1><img src="/painel.png${CFG.token ? '?t=' + CFG.token : ''}" style="max-width:100%;border:1px solid #ccc">`);
       } else res.writeHead(404).end();
     } catch (e) { console.error(e); res.writeHead(500).end(String(e.message)); }
-  }).listen(CFG.port, () => console.log('painel na porta', CFG.port));
+  });
+}
+
+if (process.argv[2] === 'render') {
+  fs.writeFileSync(process.argv[3] || 'painel.png', await renderPainel({ bat: 82, pag: +(process.argv[5] || 0), vista: process.argv[4] || '', layout: process.argv[6] || LAYOUT }));
+  console.log('ok');
+} else {
+  abrirDb();
+  const entrada = process.argv[1] && path.resolve(process.argv[1]);
+  if (entrada === fileURLToPath(import.meta.url)) {
+    criarServidor().listen(CFG.port, () => console.log('painel na porta', CFG.port));
+  }
 }

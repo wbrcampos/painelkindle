@@ -1,0 +1,221 @@
+// Leituras da estação de clima (NodeMCU + DHT22 + sensor de chuva).
+// POST autentica com X-Device-Token; GET usa o PAINEL_TOKEN do restante do painel.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const __dir = path.dirname(fileURLToPath(import.meta.url));
+const LIMITE_CORPO = 1024;
+const LIMITE_TAXA = 60;
+const JANELA_TAXA_MS = 60_000;
+const DESATUALIZADO_MS = 15 * 60_000;
+
+let db;
+
+export function caminhoDb() {
+  return process.env.CLIMA_DB || path.join(__dir, 'clima.sqlite');
+}
+
+export function abrirDb(arquivo = caminhoDb()) {
+  if (db) {
+    try { db.close(); } catch { /* já fechado */ }
+    db = null;
+  }
+  if (arquivo !== ':memory:') fs.mkdirSync(path.dirname(arquivo), { recursive: true });
+  db = new DatabaseSync(arquivo);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS clima_leituras (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      dispositivo TEXT NOT NULL,
+      temp REAL,
+      umid REAL,
+      chuva INTEGER NOT NULL,
+      chuva_raw INTEGER,
+      medido_em TEXT NOT NULL,
+      recebido_em TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_clima_leituras_disp_medido
+      ON clima_leituras (dispositivo, medido_em);
+  `);
+  return db;
+}
+
+function banco() {
+  if (!db) abrirDb();
+  return db;
+}
+
+function json(res, status, corpo) {
+  const buf = Buffer.from(JSON.stringify(corpo));
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length });
+  res.end(buf);
+}
+
+function tokenDispositivoOk(recebido) {
+  const esperado = process.env.CLIMA_DEVICE_TOKEN || '';
+  if (!esperado) return false;
+  const a = Buffer.from(String(recebido ?? ''), 'utf8');
+  const b = Buffer.from(esperado, 'utf8');
+  if (a.length !== b.length) {
+    crypto.timingSafeEqual(b, b);
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
+const hits = new Map();
+function taxaOk(ip) {
+  const agora = Date.now();
+  const recentes = (hits.get(ip) || []).filter(t => agora - t < JANELA_TAXA_MS);
+  if (recentes.length >= LIMITE_TAXA) {
+    hits.set(ip, recentes);
+    return false;
+  }
+  recentes.push(agora);
+  hits.set(ip, recentes);
+  return true;
+}
+
+function lerCorpo(req, limite) {
+  return new Promise((resolve, reject) => {
+    const declarado = Number(req.headers['content-length']);
+    if (Number.isFinite(declarado) && declarado > limite) {
+      reject(Object.assign(new Error('corpo grande'), { status: 413 }));
+      return;
+    }
+    const partes = [];
+    let n = 0;
+    req.on('data', parte => {
+      n += parte.length;
+      if (n > limite) {
+        reject(Object.assign(new Error('corpo grande'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      partes.push(parte);
+    });
+    req.on('end', () => resolve(Buffer.concat(partes)));
+    req.on('error', reject);
+  });
+}
+
+function numeroOuNulo(v, min, max) {
+  if (v === null) return { ok: true, valor: null };
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) return { ok: false };
+  return { ok: true, valor: v };
+}
+
+export function validarLeitura(corpo) {
+  if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) return null;
+  const dispositivo = corpo.dispositivo;
+  if (typeof dispositivo !== 'string' || dispositivo.length < 1 || dispositivo.length > 50) return null;
+  if (!('temp' in corpo) || !('umid' in corpo)) return null;
+  const temp = numeroOuNulo(corpo.temp, -40, 80);
+  const umid = numeroOuNulo(corpo.umid, 0, 100);
+  if (!temp.ok || !umid.ok) return null;
+  if (typeof corpo.chuva !== 'boolean') return null;
+  let chuvaRaw = null;
+  if ('chuva_raw' in corpo && corpo.chuva_raw !== undefined) {
+    if (!Number.isInteger(corpo.chuva_raw) || corpo.chuva_raw < 0 || corpo.chuva_raw > 1023) return null;
+    chuvaRaw = corpo.chuva_raw;
+  }
+  let idade = 0;
+  if ('idade_s' in corpo && corpo.idade_s !== undefined) {
+    if (!Number.isInteger(corpo.idade_s) || corpo.idade_s < 0) return null;
+    idade = corpo.idade_s;
+  }
+  return { dispositivo, temp: temp.valor, umid: umid.valor, chuva: corpo.chuva, chuva_raw: chuvaRaw, idade_s: idade };
+}
+
+function linhaPublica(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    dispositivo: row.dispositivo,
+    temp: row.temp,
+    umid: row.umid,
+    chuva: !!row.chuva,
+    chuva_raw: row.chuva_raw,
+    medido_em: row.medido_em,
+    recebido_em: row.recebido_em,
+  };
+}
+
+async function postLeitura(req, res) {
+  const ip = req.socket.remoteAddress || 'desconhecido';
+  if (!taxaOk(ip)) { json(res, 429, { ok: false }); return; }
+  if (!tokenDispositivoOk(req.headers['x-device-token'])) { json(res, 401, { ok: false }); return; }
+  let bruto;
+  try { bruto = await lerCorpo(req, LIMITE_CORPO); }
+  catch (e) { json(res, e.status || 400, { ok: false }); return; }
+  let parsed;
+  try { parsed = JSON.parse(bruto.toString('utf8') || 'null'); }
+  catch { json(res, 400, { ok: false }); return; }
+  const leitura = validarLeitura(parsed);
+  if (!leitura) { json(res, 400, { ok: false }); return; }
+  const agora = Date.now();
+  const recebido = new Date(agora).toISOString();
+  const medido = new Date(agora - leitura.idade_s * 1000).toISOString();
+  banco().prepare(`
+    INSERT INTO clima_leituras (dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(leitura.dispositivo, leitura.temp, leitura.umid, leitura.chuva ? 1 : 0, leitura.chuva_raw, medido, recebido);
+  json(res, 201, { ok: true });
+}
+
+function dispositivoQuery(u) {
+  const d = u.searchParams.get('dispositivo');
+  if (typeof d !== 'string' || d.length < 1 || d.length > 50) return null;
+  return d;
+}
+
+function getAtual(res, u) {
+  const dispositivo = dispositivoQuery(u);
+  if (!dispositivo) { json(res, 400, { ok: false }); return; }
+  const row = banco().prepare(`
+    SELECT id, dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em
+    FROM clima_leituras WHERE dispositivo = ? ORDER BY medido_em DESC, id DESC LIMIT 1
+  `).get(dispositivo);
+  if (!row) { json(res, 404, { ok: false }); return; }
+  const leitura = linhaPublica(row);
+  leitura.desatualizado = Date.now() - Date.parse(leitura.medido_em) > DESATUALIZADO_MS;
+  json(res, 200, leitura);
+}
+
+function getHistorico(res, u) {
+  const dispositivo = dispositivoQuery(u);
+  if (!dispositivo) { json(res, 400, { ok: false }); return; }
+  const bruto = u.searchParams.get('horas');
+  const horas = bruto == null || bruto === '' ? 24 : Number(bruto);
+  if (!Number.isInteger(horas) || horas < 1 || horas > 720) { json(res, 400, { ok: false }); return; }
+  const desde = new Date(Date.now() - horas * 3600_000).toISOString();
+  const rows = banco().prepare(`
+    SELECT id, dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em
+    FROM clima_leituras
+    WHERE dispositivo = ? AND medido_em >= ?
+    ORDER BY medido_em ASC, id ASC
+  `).all(dispositivo, desde);
+  json(res, 200, { dispositivo, horas, leituras: rows.map(linhaPublica) });
+}
+
+// Devolve true se a rota era de clima e já respondeu.
+export async function tratarClima(req, res, u) {
+  if (u.pathname === '/api/clima/leituras') {
+    if (req.method !== 'POST') { json(res, 404, { ok: false }); return true; }
+    await postLeitura(req, res);
+    return true;
+  }
+  if (u.pathname === '/api/clima/atual' || u.pathname === '/api/clima/historico') {
+    if (req.method !== 'GET') { json(res, 404, { ok: false }); return true; }
+    if (u.pathname === '/api/clima/atual') getAtual(res, u);
+    else getHistorico(res, u);
+    return true;
+  }
+  return false;
+}
+
+export function rotaClimaPublica(req, u) {
+  return req.method === 'POST' && u.pathname === '/api/clima/leituras';
+}
