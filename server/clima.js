@@ -171,16 +171,23 @@ function dispositivoQuery(u) {
   return d;
 }
 
-function getAtual(res, u) {
-  const dispositivo = dispositivoQuery(u);
-  if (!dispositivo) { json(res, 400, { ok: false }); return; }
+export function ultimaLeitura(dispositivo) {
+  if (typeof dispositivo !== 'string' || dispositivo.length < 1 || dispositivo.length > 50) return null;
   const row = banco().prepare(`
     SELECT id, dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em
     FROM clima_leituras WHERE dispositivo = ? ORDER BY medido_em DESC, id DESC LIMIT 1
   `).get(dispositivo);
-  if (!row) { json(res, 404, { ok: false }); return; }
+  if (!row) return null;
   const leitura = linhaPublica(row);
   leitura.desatualizado = Date.now() - Date.parse(leitura.medido_em) > DESATUALIZADO_MS;
+  return leitura;
+}
+
+function getAtual(res, u) {
+  const dispositivo = dispositivoQuery(u);
+  if (!dispositivo) { json(res, 400, { ok: false }); return; }
+  const leitura = ultimaLeitura(dispositivo);
+  if (!leitura) { json(res, 404, { ok: false }); return; }
   json(res, 200, leitura);
 }
 

@@ -118,3 +118,14 @@ test('GET atual devolve 404 sem leitura', async () => {
   const r = await fetch(base + '/api/clima/atual?dispositivo=inexistente&t=painel-teste');
   assert.equal(r.status, 404);
 });
+
+test('ultimaLeitura devolve a leitura mais recente do dispositivo', async () => {
+  const { ultimaLeitura } = await import('./clima.js');
+  assert.equal((await post(leitura({ dispositivo: 'painel', temp: 27.5, umid: 61 }))).status, 201);
+  const atual = ultimaLeitura('painel');
+  assert.equal(atual.dispositivo, 'painel');
+  assert.equal(atual.temp, 27.5);
+  assert.equal(atual.umid, 61);
+  assert.equal(atual.desatualizado, false);
+  assert.equal(ultimaLeitura('inexistente'), null);
+});
