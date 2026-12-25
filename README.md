@@ -7,8 +7,18 @@ cd server && npm install && npm start          # porta 8090
 Variáveis opcionais:
 - `PORT`: porta do servidor
 - `PAINEL_TOKEN`: senha simples na URL
+- `CLIMA_DEVICE_TOKEN`: token da estação (obrigatório para gravar leituras; sem ele o POST recusa tudo)
+- `CLIMA_DB`: caminho do SQLite (padrão `server/clima.sqlite`)
 - `LAT`, `LON`, `CIDADE`: local do clima
 - `CAL_ICS_URL`: um ou mais links do "Endereço secreto no formato iCal" do Google Agenda, separados por vírgula
+
+Gere um token forte para a estação:
+```
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+Coloque o valor em `CLIMA_DEVICE_TOKEN` (veja `.env.example`). O processo precisa dessa variável no ambiente; o servidor não carrega `.env` sozinho.
+
+Testes do módulo de clima: `cd server && npm test`
 
 Eventos fixos ficam em `server/eventos.json`.
 
@@ -18,6 +28,25 @@ Rotas:
 - `/painel.png?bat=82`: o painel
 - `/hora`: hora UTC, que o Kindle usa para acertar o relógio
 - `/relogio.json`: a área reservada para o relógio
+- `POST /api/clima/leituras`: a estação grava uma leitura (`X-Device-Token`; sem `PAINEL_TOKEN`)
+- `GET /api/clima/atual?dispositivo=quintal`: última leitura (`desatualizado` se tiver mais de 15 min)
+- `GET /api/clima/historico?dispositivo=quintal&horas=24`: leituras em ordem crescente (`horas` de 1 a 720)
+
+Na subida, o servidor cria a tabela `clima_leituras` se ela ainda não existir. Não há migração separada.
+
+Exemplos (troque o host, o token da estação e o `PAINEL_TOKEN`):
+```
+curl -sS -X POST "https://SEU-HOST/api/clima/leituras" \
+  -H "Content-Type: application/json" \
+  -H "X-Device-Token: $CLIMA_DEVICE_TOKEN" \
+  -d '{"dispositivo":"quintal","temp":28.4,"umid":74.0,"chuva":true,"chuva_raw":412,"idade_s":0}'
+
+curl -sS "https://SEU-HOST/api/clima/atual?dispositivo=quintal&t=$PAINEL_TOKEN"
+
+curl -sS "https://SEU-HOST/api/clima/historico?dispositivo=quintal&horas=24&t=$PAINEL_TOKEN"
+```
+
+HTTPS: o `server.js` escuta HTTP na porta 8090. HTTPS só existe se um proxy (nginx, Caddy etc.) terminar TLS na frente. Encaminhe `/api/clima/` para `http://127.0.0.1:8090`, preserve o header `X-Device-Token` e não limite o corpo abaixo de 1 KB. O firmware da estação precisa falar HTTPS com esse host.
 
 Para deixar rodando: pm2 (`pm2 start server.js --name painel`) ou systemd.
 

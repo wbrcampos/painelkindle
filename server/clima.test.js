@@ -1,0 +1,120 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clima-'));
+process.env.CLIMA_DB = path.join(dir, 'clima.sqlite');
+process.env.CLIMA_DEVICE_TOKEN = 'token-de-teste-clima';
+process.env.PAINEL_TOKEN = 'painel-teste';
+process.env.MOCK_CLIMA = '1';
+
+const { criarServidor } = await import('./server.js');
+const { abrirDb } = await import('./clima.js');
+
+let servidor, base;
+
+before(async () => {
+  abrirDb(process.env.CLIMA_DB);
+  servidor = criarServidor();
+  await new Promise(resolve => servidor.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${servidor.address().port}`;
+});
+
+after(async () => {
+  await new Promise(resolve => servidor.close(resolve));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const leitura = (extra = {}) => ({
+  dispositivo: 'quintal', temp: 28.4, umid: 74.0, chuva: true, chuva_raw: 412, idade_s: 0, ...extra,
+});
+
+async function post(corpo, token = process.env.CLIMA_DEVICE_TOKEN) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token !== undefined) headers['X-Device-Token'] = token;
+  return fetch(base + '/api/clima/leituras', { method: 'POST', headers, body: JSON.stringify(corpo) });
+}
+
+test('POST grava leitura e GET atual devolve com desatualizado', async () => {
+  const r = await post(leitura());
+  assert.equal(r.status, 201);
+  assert.deepEqual(await r.json(), { ok: true });
+
+  const atual = await fetch(base + '/api/clima/atual?dispositivo=quintal&t=painel-teste');
+  assert.equal(atual.status, 200);
+  const j = await atual.json();
+  assert.equal(j.dispositivo, 'quintal');
+  assert.equal(j.temp, 28.4);
+  assert.equal(j.umid, 74);
+  assert.equal(j.chuva, true);
+  assert.equal(j.chuva_raw, 412);
+  assert.equal(j.desatualizado, false);
+  assert.match(j.medido_em, /Z$/);
+});
+
+test('POST recusa token inválido ou ausente', async () => {
+  const ruim = await post(leitura(), 'token-errado');
+  assert.equal(ruim.status, 401);
+  const sem = await fetch(base + '/api/clima/leituras', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(leitura()),
+  });
+  assert.equal(sem.status, 401);
+});
+
+test('POST recusa tudo se CLIMA_DEVICE_TOKEN não estiver definido', async () => {
+  const anterior = process.env.CLIMA_DEVICE_TOKEN;
+  delete process.env.CLIMA_DEVICE_TOKEN;
+  try {
+    const r = await post(leitura(), anterior);
+    assert.equal(r.status, 401);
+  } finally {
+    process.env.CLIMA_DEVICE_TOKEN = anterior;
+  }
+});
+
+test('POST recusa temp e umid fora da faixa', async () => {
+  assert.equal((await post(leitura({ temp: 80.1 }))).status, 400);
+  assert.equal((await post(leitura({ temp: -40.1 }))).status, 400);
+  assert.equal((await post(leitura({ umid: -0.1 }))).status, 400);
+  assert.equal((await post(leitura({ umid: 100.1 }))).status, 400);
+});
+
+test('POST aceita temp e umid null quando o DHT22 falha', async () => {
+  const r = await post(leitura({ dispositivo: 'varanda', temp: null, umid: null, chuva: false }));
+  assert.equal(r.status, 201);
+  const atual = await fetch(base + '/api/clima/atual?dispositivo=varanda&t=painel-teste');
+  assert.equal(atual.status, 200);
+  const j = await atual.json();
+  assert.equal(j.temp, null);
+  assert.equal(j.umid, null);
+  assert.equal(j.chuva, false);
+});
+
+test('POST não exige PAINEL_TOKEN; GET exige; /hora continua protegida', async () => {
+  const semPainel = await fetch(base + '/api/clima/atual?dispositivo=quintal');
+  assert.equal(semPainel.status, 403);
+  const hora = await fetch(base + '/hora');
+  assert.equal(hora.status, 403);
+  const horaOk = await fetch(base + '/hora?t=painel-teste');
+  assert.equal(horaOk.status, 200);
+});
+
+test('idade_s atrasa medido_em e GET historico ordena crescente', async () => {
+  const r = await post(leitura({ dispositivo: 'jardim', idade_s: 120, temp: 21 }));
+  assert.equal(r.status, 201);
+  await post(leitura({ dispositivo: 'jardim', idade_s: 10, temp: 22 }));
+  const hist = await fetch(base + '/api/clima/historico?dispositivo=jardim&horas=24&t=painel-teste');
+  assert.equal(hist.status, 200);
+  const j = await hist.json();
+  assert.equal(j.leituras.length, 2);
+  assert.ok(j.leituras[0].medido_em < j.leituras[1].medido_em);
+  const atual = await (await fetch(base + '/api/clima/atual?dispositivo=jardim&t=painel-teste')).json();
+  assert.equal(atual.temp, 22);
+});
+
+test('GET atual devolve 404 sem leitura', async () => {
+  const r = await fetch(base + '/api/clima/atual?dispositivo=inexistente&t=painel-teste');
+  assert.equal(r.status, 404);
+});
