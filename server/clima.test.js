@@ -51,7 +51,12 @@ test('POST grava leitura e GET atual devolve com desatualizado', async () => {
   assert.equal(j.chuva, true);
   assert.equal(j.chuva_raw, 412);
   assert.equal(j.desatualizado, false);
-  assert.match(j.medido_em, /Z$/);
+  assert.match(j.medido_em, /-03:00$/);
+  assert.ok(Math.abs(Date.now() - Date.parse(j.medido_em)) < 5000);
+  const horaLocal = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Fortaleza', hour: '2-digit', hourCycle: 'h23',
+  }).format(new Date(j.medido_em));
+  assert.equal(j.medido_em.slice(11, 13), horaLocal);
 });
 
 test('POST recusa token inválido ou ausente', async () => {

@@ -11,8 +11,42 @@ const LIMITE_CORPO = 1024;
 const LIMITE_TAXA = 60;
 const JANELA_TAXA_MS = 60_000;
 const DESATUALIZADO_MS = 15 * 60_000;
+const TZ = process.env.TZ_PAINEL || 'America/Fortaleza';
 
 let db;
+
+// ISO no fuso do painel, com offset explícito (ex.: 2026-12-25T20:23:54.108-03:00).
+export function isoNoFuso(date = new Date(), tz = TZ) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date).map(x => [x.type, x.value]));
+  const hora = p.hour === '24' ? '00' : p.hour;
+  const ms = String(date.getMilliseconds()).padStart(3, '0');
+  const paredeUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +hora, +p.minute, +p.second, date.getMilliseconds());
+  const offsetMin = Math.round((paredeUtc - date.getTime()) / 60_000);
+  const sinal = offsetMin >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMin);
+  const oh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const om = String(abs % 60).padStart(2, '0');
+  return `${p.year}-${p.month}-${p.day}T${hora}:${p.minute}:${p.second}.${ms}${sinal}${oh}:${om}`;
+}
+
+function migrarHorariosUtc(banco) {
+  const rows = banco.prepare(`
+    SELECT id, medido_em, recebido_em FROM clima_leituras
+    WHERE medido_em LIKE '%Z' OR recebido_em LIKE '%Z'
+  `).all();
+  if (!rows.length) return;
+  const upd = banco.prepare('UPDATE clima_leituras SET medido_em = ?, recebido_em = ? WHERE id = ?');
+  for (const row of rows) {
+    const medido = row.medido_em.endsWith('Z') ? isoNoFuso(new Date(row.medido_em)) : row.medido_em;
+    const recebido = row.recebido_em.endsWith('Z') ? isoNoFuso(new Date(row.recebido_em)) : row.recebido_em;
+    upd.run(medido, recebido, row.id);
+  }
+}
 
 export function caminhoDb() {
   return process.env.CLIMA_DB || path.join(__dir, 'clima.sqlite');
@@ -39,6 +73,7 @@ export function abrirDb(arquivo = caminhoDb()) {
     CREATE INDEX IF NOT EXISTS idx_clima_leituras_disp_medido
       ON clima_leituras (dispositivo, medido_em);
   `);
+  migrarHorariosUtc(db);
   return db;
 }
 
@@ -156,8 +191,8 @@ async function postLeitura(req, res) {
   const leitura = validarLeitura(parsed);
   if (!leitura) { json(res, 400, { ok: false }); return; }
   const agora = Date.now();
-  const recebido = new Date(agora).toISOString();
-  const medido = new Date(agora - leitura.idade_s * 1000).toISOString();
+  const recebido = isoNoFuso(new Date(agora));
+  const medido = isoNoFuso(new Date(agora - leitura.idade_s * 1000));
   banco().prepare(`
     INSERT INTO clima_leituras (dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -190,7 +225,7 @@ function getHistorico(res, u) {
   const bruto = u.searchParams.get('horas');
   const horas = bruto == null || bruto === '' ? 24 : Number(bruto);
   if (!Number.isInteger(horas) || horas < 1 || horas > 720) { json(res, 400, { ok: false }); return; }
-  const desde = new Date(Date.now() - horas * 3600_000).toISOString();
+  const desde = isoNoFuso(new Date(Date.now() - horas * 3600_000));
   const rows = banco().prepare(`
     SELECT id, dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em
     FROM clima_leituras
