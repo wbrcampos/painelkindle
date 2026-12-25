@@ -33,7 +33,7 @@ Rotas:
 - `GET /api/clima/atual?dispositivo=quintal`: última leitura (`desatualizado` se tiver mais de 15 min)
 - `GET /api/clima/historico?dispositivo=quintal&horas=24`: leituras em ordem crescente (`horas` de 1 a 720)
 
-O painel usa a última leitura de `CLIMA_DISPOSITIVO` na temperatura, na umidade e no estado de chuva. Máxima, mínima, vento e a previsão continuam vindo do Open-Meteo.
+O painel mostra a temperatura da previsão e, ao lado, a última leitura de `CLIMA_DISPOSITIVO` com chuva e umidade da estação. Máxima, mínima, vento e umidade da cidade continuam vindo do Open-Meteo.
 
 Na subida, o servidor cria a tabela `clima_leituras` se ela ainda não existir. Não há migração separada.
 

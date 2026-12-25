@@ -286,26 +286,35 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
       </div>`}
     </div>`;
 
-  // --- clima: temperatura, umidade e chuva atuais vêm da estação quando houver leitura ---
+  // --- clima: previsão da cidade e leitura do quintal lado a lado ---
   const barras = c ? c.horas.slice(0, 12) : [];
-  const tempAtual = est?.temp != null ? est.temp : c?.temp;
-  const umidAtual = est?.umid != null ? est.umid : c?.umid;
-  const iconeAtual = est && est.chuva && !est.desatualizado ? 'chuva' : (c?.icone || 'nuvem');
-  const subAtual = [c?.txt, textoEstacao(est)].filter(Boolean).join(' · ');
-  const climaAtual = (c || est) ? `
-    <div style="display: flex; align-items: center; gap: 26px; height: 118px">
-      ${icone(iconeAtual, 112)}
+  const nomeEst = est ? est.dispositivo.charAt(0).toUpperCase() + est.dispositivo.slice(1) : '';
+  const detalheEst = !est ? '' : est.desatualizado
+    ? textoEstacao(est).split(' · ')[1]
+    : [est.chuva ? 'chovendo' : 'seco', est.umid == null ? '' : `${numPainel(est.umid)}%`].filter(Boolean).join(' · ');
+  const blocoCidade = c ? `
       <div style="display: flex; flex-direction: column">
-        <div style="display: flex; font-family: Literata; font-weight: 600; font-size: 92px; line-height: 1">${tempAtual == null ? '–' : numPainel(tempAtual) + '°'}</div>
-        <div style="display: flex; font-family: Inter; font-weight: 500; font-size: 26px">${esc(subAtual)}</div>
-      </div>
-      <div style="display: flex; flex-direction: column; gap: 4px; margin-left: auto; font-family: Inter; font-size: 24px">
+        <div style="display: flex; font-family: Literata; font-weight: 600; font-size: 92px; line-height: 1">${c.temp}°</div>
+        <div style="display: flex; font-family: Inter; font-weight: 500; font-size: ${est ? 22 : 26}px">${esc(c.txt)}</div>
+      </div>` : '';
+  const blocoEstacao = est ? `
+      <div style="display: flex; flex-direction: column; ${c ? 'margin-left: 8px; padding-left: 22px; border-left: 2px solid #888;' : ''}">
+        <div style="display: flex; font-family: Inter; font-size: 20px; font-weight: 600; letter-spacing: 1px; color: ${mid}">${esc(nomeEst.toUpperCase())}</div>
+        <div style="display: flex; font-family: Literata; font-weight: 600; font-size: ${c ? 64 : 92}px; line-height: 1">${est.temp == null ? '–' : numPainel(est.temp) + '°'}</div>
+        <div style="display: flex; font-family: Inter; font-weight: 500; font-size: 22px">${esc(detalheEst)}</div>
+      </div>` : '';
+  const climaAtual = (c || est) ? `
+    <div style="display: flex; align-items: center; gap: 22px; height: 118px">
+      ${icone(c?.icone || (est?.chuva ? 'chuva' : 'nuvem'), 112)}
+      ${blocoCidade}
+      ${blocoEstacao}
+      <div style="display: flex; flex-direction: column; gap: 4px; margin-left: auto; font-family: Inter; font-size: 24px; flex-shrink: 0">
         ${[
           ['Máx / mín', c ? `${c.max}° / ${c.min}°` : '–'],
           ['Chuva', c ? `${c.chuva ?? '–'}%` : '–'],
           ['Vento', c ? `${c.vento} km/h` : '–'],
-          ['Umidade', umidAtual == null ? '–' : `${numPainel(umidAtual)}%`],
-        ].map(([k, v]) => `<div style="display: flex; gap: 16px"><div style="display: flex; width: 130px; color: ${mid}">${k}</div><div style="display: flex; font-weight: 700">${v}</div></div>`).join('')}
+          ['Umidade', c?.umid == null ? '–' : `${c.umid}%`],
+        ].map(([k, v]) => `<div style="display: flex; gap: 16px"><div style="display: flex; width: 130px; color: ${mid}">${k}</div><div style="display: flex; font-weight: 700; white-space: nowrap">${v}</div></div>`).join('')}
       </div>
     </div>` : '';
   const clima = c ? `${climaAtual}
