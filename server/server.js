@@ -12,7 +12,7 @@ import { html } from 'satori-html';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import ical from 'node-ical';
-import { abrirDb, rotaClimaPublica, tratarClima } from './clima.js';
+import { abrirDb, rotaClimaPublica, tratarClima, ultimaLeitura } from './clima.js';
 
 // Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
 dns.setDefaultResultOrder('ipv4first');
@@ -181,6 +181,25 @@ const TREINO_DIAS = (process.env.TREINO_DIAS ?? '2,4,6').split(',').filter(Boole
 const TREINO_HORA = +(process.env.TREINO_HORA ?? 5);
 const POR_PAGINA = 4;
 const LAYOUT = process.env.LAYOUT_AGENDA || 'calendario';   // 'calendario' ou 'lista' (só os eventos, sem o mês)
+const CLIMA_DISPOSITIVO = process.env.CLIMA_DISPOSITIVO || 'quintal';
+
+function leituraEstacao() {
+  try { return ultimaLeitura(CLIMA_DISPOSITIVO); }
+  catch (e) { console.error('estação falhou:', e.message); return null; }
+}
+function numPainel(n) {
+  if (n == null || !Number.isFinite(n)) return '–';
+  const x = Math.round(n * 10) / 10;
+  return Number.isInteger(x) ? String(x) : x.toFixed(1).replace('.', ',');
+}
+function textoEstacao(est) {
+  if (!est) return '';
+  const nome = est.dispositivo.charAt(0).toUpperCase() + est.dispositivo.slice(1);
+  const chuva = est.chuva ? 'chovendo' : 'seco';
+  if (!est.desatualizado) return `${nome} · ${chuva}`;
+  const min = Math.max(1, Math.round((Date.now() - Date.parse(est.medido_em)) / 60000));
+  return `${nome} · há ${min} min`;
+}
 
 function rotuloDia(e, hoje) {
   const diff = Math.round((Date.UTC(e.y, e.m - 1, e.d) - Date.UTC(hoje.y, hoje.m - 1, hoje.d)) / 86400e3);
@@ -242,7 +261,7 @@ export const ZONAS = {
 const SOL = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 2v6M9 5l3-3 3 3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
 const LUA = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 8V2M9 5l3 3 3-3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
 
-function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
+function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est = null }) {
   const ink = '#000', mid = '#444', line = '#888';
   const lbl = `font-family: Inter; font-size: 22px; font-weight: 600; letter-spacing: 2px; color: ${ink}`;
   const nomeDia = DIAS[dow(hoje.y, hoje.m, hoje.d)];
@@ -267,20 +286,38 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
       </div>`}
     </div>`;
 
-  // --- clima ---
+  // --- clima: previsão da cidade e leitura do quintal lado a lado ---
   const barras = c ? c.horas.slice(0, 12) : [];
-  const clima = c ? `
-    <div style="display: flex; align-items: center; gap: 26px; height: 118px">
-      ${icone(c.icone, 112)}
+  const nomeEst = est ? est.dispositivo.charAt(0).toUpperCase() + est.dispositivo.slice(1) : '';
+  const detalheEst = !est ? '' : est.desatualizado
+    ? textoEstacao(est).split(' · ')[1]
+    : [est.chuva ? 'chovendo' : 'seco', est.umid == null ? '' : `${numPainel(est.umid)}%`].filter(Boolean).join(' · ');
+  const blocoCidade = c ? `
       <div style="display: flex; flex-direction: column">
         <div style="display: flex; font-family: Literata; font-weight: 600; font-size: 92px; line-height: 1">${c.temp}°</div>
-        <div style="display: flex; font-family: Inter; font-weight: 500; font-size: 26px">${c.txt}</div>
+        <div style="display: flex; font-family: Inter; font-weight: 500; font-size: ${est ? 22 : 26}px">${esc(c.txt)}</div>
+      </div>` : '';
+  const blocoEstacao = est ? `
+      <div style="display: flex; flex-direction: column; ${c ? 'margin-left: 8px; padding-left: 22px; border-left: 2px solid #888;' : ''}">
+        <div style="display: flex; font-family: Inter; font-size: 20px; font-weight: 600; letter-spacing: 1px; color: ${mid}">${esc(nomeEst.toUpperCase())}</div>
+        <div style="display: flex; font-family: Literata; font-weight: 600; font-size: ${c ? 64 : 92}px; line-height: 1">${est.temp == null ? '–' : numPainel(est.temp) + '°'}</div>
+        <div style="display: flex; font-family: Inter; font-weight: 500; font-size: 22px">${esc(detalheEst)}</div>
+      </div>` : '';
+  const climaAtual = (c || est) ? `
+    <div style="display: flex; align-items: center; gap: 22px; height: 118px">
+      ${icone(c?.icone || (est?.chuva ? 'chuva' : 'nuvem'), 112)}
+      ${blocoCidade}
+      ${blocoEstacao}
+      <div style="display: flex; flex-direction: column; gap: 4px; margin-left: auto; font-family: Inter; font-size: 24px; flex-shrink: 0">
+        ${[
+          ['Máx / mín', c ? `${c.max}° / ${c.min}°` : '–'],
+          ['Chuva', c ? `${c.chuva ?? '–'}%` : '–'],
+          ['Vento', c ? `${c.vento} km/h` : '–'],
+          ['Umidade', c?.umid == null ? '–' : `${c.umid}%`],
+        ].map(([k, v]) => `<div style="display: flex; gap: 16px"><div style="display: flex; width: 130px; color: ${mid}">${k}</div><div style="display: flex; font-weight: 700; white-space: nowrap">${v}</div></div>`).join('')}
       </div>
-      <div style="display: flex; flex-direction: column; gap: 4px; margin-left: auto; font-family: Inter; font-size: 24px">
-        ${[['Máx / mín', `${c.max}° / ${c.min}°`], ['Chuva', `${c.chuva ?? '–'}%`], ['Vento', `${c.vento} km/h`], ['Umidade', `${c.umid}%`]]
-          .map(([k, v]) => `<div style="display: flex; gap: 16px"><div style="display: flex; width: 130px; color: ${mid}">${k}</div><div style="display: flex; font-weight: 700">${v}</div></div>`).join('')}
-      </div>
-    </div>
+    </div>` : '';
+  const clima = c ? `${climaAtual}
     <div style="display: flex; flex-direction: column; gap: 6px">
       <div style="display: flex; justify-content: space-between; align-items: baseline">
         <div style="display: flex; ${lbl}">CHUVA · PRÓXIMAS 12H</div>
@@ -300,7 +337,7 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT }) {
           ${icone(d.icone, 40)}
           <div style="display: flex; gap: 6px; font-family: Inter; font-size: 22px"><span style="font-weight: 700">${d.max}°</span><span>${d.min}°</span></div>
         </div>`).join('')}
-    </div>` : `<div style="display: flex; height: 320px; align-items: center; font-family: Inter; font-size: 28px">Clima indisponível</div>`;
+    </div>` : est ? climaAtual : `<div style="display: flex; height: 320px; align-items: center; font-family: Inter; font-size: 28px">Clima indisponível</div>`;
 
   // --- calendário: marca só eventos que não se repetem ---
   const comEvento = new Set(evs.filter(e => e.y === hoje.y && e.m === hoje.m && !e.recorrente).map(e => e.d));
@@ -434,7 +471,8 @@ export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT }
     clima().catch(e => (console.error('clima falhou:', e.message), null)),
     agenda(hoje),
   ]);
-  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista, layout })), { width: CFG.width, height: CFG.height, fonts: FONTS });
+  const est = leituraEstacao();
+  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista, layout, est })), { width: CFG.width, height: CFG.height, fonts: FONTS });
   const png = new Resvg(svg, { background: '#fff' }).render().asPng();
   // 8 bits em tons de cinza: o formato que o e-ink e o FBInk mostram direto
   return sharp(png).flatten({ background: '#fff' }).grayscale().toColourspace('b-w').png({ compressionLevel: 9 }).toBuffer();
@@ -453,7 +491,8 @@ export function criarServidor() {
         const bat = (u.searchParams.get('bat') || '').replace(/\D/g, '').slice(0, 3);
         const pag = +(u.searchParams.get('pag') || 0) || 0;
         const vista = u.searchParams.get('vista') === 'horas' ? 'horas' : '';
-        const k = `${bat}|${pag}|${vista}`, hit = cache.get(k);
+        const est = leituraEstacao();
+        const k = `${bat}|${pag}|${vista}|${est?.medido_em || ''}`, hit = cache.get(k);
         let buf = hit && Date.now() - hit.at < 60e3 ? hit.buf : null;
         if (!buf) { buf = await renderPainel({ bat, pag, vista }); cache.clear(); cache.set(k, { at: Date.now(), buf }); }
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(buf);
