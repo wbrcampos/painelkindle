@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { avisarChuva } from './aviso-chuva.js';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const LIMITE_CORPO = 1024;
@@ -163,6 +164,7 @@ async function postLeitura(req, res) {
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(leitura.dispositivo, leitura.temp, leitura.umid, leitura.chuva ? 1 : 0, leitura.chuva_raw, medido, recebido);
   json(res, 201, { ok: true });
+  avisarChuva(banco(), leitura);
 }
 
 function dispositivoQuery(u) {
