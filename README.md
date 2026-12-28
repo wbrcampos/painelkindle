@@ -9,7 +9,8 @@ Variáveis opcionais:
 - `PAINEL_TOKEN`: senha simples na URL
 - `CLIMA_DEVICE_TOKEN`: token da estação (obrigatório para gravar leituras; sem ele o POST recusa tudo)
 - `CLIMA_DB`: caminho do SQLite (padrão `server/clima.sqlite`)
-- `CLIMA_DISPOSITIVO`: estação mostrada no painel (padrão `quintal`)
+- `CLIMA_DISPOSITIVO`: estação mostrada no painel e usada no aviso de chuva (padrão `quintal`)
+- `VOICEMONKEY_TOKEN`, `VOICEMONKEY_DEVICE`: token e ID da rotina do Voice Monkey que avisa a chuva na Alexa (sem os dois, o aviso fica desligado)
 - `LAT`, `LON`, `CIDADE`: local do clima
 - `CAL_ICS_URL`: um ou mais links do "Endereço secreto no formato iCal" do Google Agenda, separados por vírgula
 
@@ -34,6 +35,8 @@ Rotas:
 - `GET /api/clima/historico?dispositivo=quintal&horas=24`: leituras em ordem crescente (`horas` de 1 a 720)
 
 O painel mostra a temperatura da previsão e, ao lado, a última leitura de `CLIMA_DISPOSITIVO` com chuva e umidade da estação. Máxima, mínima, vento e umidade da cidade continuam vindo do Open-Meteo.
+
+Quando a estação informa chuva, o servidor dispara a rotina do Voice Monkey. O aviso sai uma vez por chuva: só volta a falar depois de 30 min sem nenhuma leitura de chuva. Leituras reenviadas com mais de 5 min de atraso não geram aviso.
 
 Na subida, o servidor cria a tabela `clima_leituras` se ela ainda não existir. Não há migração separada.
 
