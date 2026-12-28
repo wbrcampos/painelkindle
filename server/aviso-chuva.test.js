@@ -56,14 +56,14 @@ test('chuva que continua por 2 min gera um aviso só', async () => {
   assert.equal(avisos, 1);
 });
 
-test('só avisa com chuva_raw abaixo de 500; sem chuva_raw vale o que a estação diz', async () => {
+test('só avisa com chuva_raw abaixo de 350; sem chuva_raw vale o que a estação diz', async () => {
   relogio('12:00:00');
-  ler(500); await passar(5);
+  ler(350); await passar(5);
   ler(595); await passar(5);
   assert.equal(avisos, 0);
-  ler(499); await passar(1); ler(550); await passar(5);
+  ler(349); await passar(1); ler(550); await passar(5);
   assert.equal(avisos, 0);
-  ler(499); await passar(3);
+  ler(349); await passar(3);
   assert.equal(avisos, 1);
   db = abrirDb(':memory:');
   ler(null, { chuva: true }); await passar(3);
@@ -81,10 +81,10 @@ test('depois de um aviso, só avisa de novo se a placa secou por completo', asyn
   relogio('11:10:00');
   ler(175); await passar(3);
   ler(744); await passar(60);
-  ler(364); await passar(5);
+  ler(300); await passar(5);
   assert.equal(avisos, 1);
   ler(1005); await passar(5);
-  ler(364); await passar(5);
+  ler(300); await passar(5);
   assert.equal(avisos, 2);
 });
 
