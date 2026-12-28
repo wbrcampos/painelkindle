@@ -39,6 +39,11 @@ export function abrirDb(arquivo = caminhoDb()) {
     );
     CREATE INDEX IF NOT EXISTS idx_clima_leituras_disp_medido
       ON clima_leituras (dispositivo, medido_em);
+    CREATE TABLE IF NOT EXISTS clima_avisos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      dispositivo TEXT NOT NULL,
+      enviado_em INTEGER NOT NULL
+    );
   `);
   return db;
 }

@@ -1,6 +1,8 @@
 // Avisa na Alexa quando começa a chover, disparando uma rotina do Voice Monkey.
 // https://voicemonkey.io/docs/api/trigger
-const SECO_MS = 30 * 60_000;     // o sensor oscila perto do limiar: só é chuva nova após 30 min sem chuva
+const CONFIRMA_MS = 2 * 60_000;   // a estação manda na hora quando muda: 2 min sem voltar a "seco" confirmam a chuva
+const INTERVALO_MS = 30 * 60_000; // mínimo entre dois avisos
+const RAW_SECO = 1000;            // placa seca de verdade; secando, ela oscila perto do limiar (~600) por horas
 const ATRASO_MAX_MS = 5 * 60_000; // leitura reenviada depois de queda do Wi-Fi não vira aviso
 const ESPERAS_MS = [5_000, 20_000];
 const HORA_INICIO = 8, HORA_FIM = 20;   // avisa das 8h às 19h59, no fuso do painel
@@ -12,14 +14,16 @@ function noHorario(ms) {
   return h >= HORA_INICIO && h < HORA_FIM;
 }
 
-const atrasada = r => Date.parse(r.recebido_em) - Date.parse(r.medido_em) > ATRASO_MAX_MS;
-
-// `anteriores`: leituras com chuva já gravadas, sem a atual
-export function comecouChuva(leitura, anteriores, agora = Date.now()) {
-  if (!leitura.chuva || leitura.idade_s * 1000 > ATRASO_MAX_MS) return false;
+// Depois de um aviso, só há chuva nova se a placa tiver secado por completo.
+export function podeAvisar(db, dispositivo, agora = Date.now()) {
   if (!noHorario(agora)) return false;
-  // chuva fora do horário não foi avisada: se continuar às 8h, o aviso sai nessa hora
-  return !anteriores.some(r => !atrasada(r) && noHorario(Date.parse(r.recebido_em)) && agora - Date.parse(r.medido_em) < SECO_MS);
+  const ultimo = db.prepare('SELECT MAX(enviado_em) AS em FROM clima_avisos WHERE dispositivo = ?').get(dispositivo).em;
+  if (ultimo === null) return true;
+  if (agora - ultimo < INTERVALO_MS) return false;
+  return db.prepare(`
+    SELECT medido_em FROM clima_leituras
+    WHERE dispositivo = ? AND chuva = 0 AND (chuva_raw IS NULL OR chuva_raw >= ?) ORDER BY id DESC LIMIT 20
+  `).all(dispositivo, RAW_SECO).some(r => Date.parse(r.medido_em) > ultimo);
 }
 
 export async function dispararAlexa(esperas = ESPERAS_MS) {
@@ -45,14 +49,28 @@ export async function dispararAlexa(esperas = ESPERAS_MS) {
   }
 }
 
-// Chamar logo depois de gravar a leitura. Nunca lança: a resposta à estação já foi enviada.
-export function avisarChuva(db, leitura) {
+const pendentes = new Map();   // dispositivo → chuva aguardando confirmação
+
+async function confirmar(db, dispositivo, disparar) {
   try {
-    if (!leitura.chuva || leitura.dispositivo !== (process.env.CLIMA_DISPOSITIVO || 'quintal')) return;
-    const anteriores = db.prepare(`
-      SELECT medido_em, recebido_em FROM clima_leituras
-      WHERE dispositivo = ? AND chuva = 1 ORDER BY id DESC LIMIT 200 OFFSET 1
-    `).all(leitura.dispositivo);
-    if (comecouChuva(leitura, anteriores)) dispararAlexa();
+    if (!podeAvisar(db, dispositivo)) return;
+    const em = Date.now();
+    if (await disparar()) db.prepare('INSERT INTO clima_avisos (dispositivo, enviado_em) VALUES (?, ?)').run(dispositivo, em);
   } catch (e) { console.error('aviso de chuva falhou:', e.message); }
+  finally { pendentes.delete(dispositivo); }
+}
+
+// Chamar logo depois de gravar cada leitura, com ou sem chuva.
+export function avisarChuva(db, leitura, disparar = dispararAlexa) {
+  const { dispositivo } = leitura;
+  if (dispositivo !== (process.env.CLIMA_DISPOSITIVO || 'quintal') || leitura.idade_s * 1000 > ATRASO_MAX_MS) return;
+  const espera = pendentes.get(dispositivo);
+  if (!leitura.chuva) {
+    if (espera?.timer) { clearTimeout(espera.timer); pendentes.delete(dispositivo); }
+  } else if (!espera) {
+    const p = {};
+    p.timer = setTimeout(() => { p.timer = null; confirmar(db, dispositivo, disparar); }, CONFIRMA_MS);
+    p.timer.unref();
+    pendentes.set(dispositivo, p);
+  }
 }
