@@ -9,6 +9,7 @@ process.env.CLIMA_DB = path.join(dir, 'clima.sqlite');
 process.env.CLIMA_DEVICE_TOKEN = 'token-de-teste-clima';
 process.env.PAINEL_TOKEN = 'painel-teste';
 process.env.MOCK_CLIMA = '1';
+delete process.env.VOICEMONKEY_TOKEN;      // os testes nunca acionam a Alexa de verdade
 
 const { criarServidor } = await import('./server.js');
 const { abrirDb } = await import('./clima.js');
