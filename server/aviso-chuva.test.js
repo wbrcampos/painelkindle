@@ -1,4 +1,4 @@
-import { after, before, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
@@ -16,6 +16,7 @@ let servidor, alexa, base, pedidos = [], respostas = [];
 const ouvir = s => new Promise(ok => s.listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${s.address().port}`)));
 
 before(async () => {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T12:00:00-03:00') });
   alexa = http.createServer(async (req, res) => {
     let corpo = '';
     for await (const p of req) corpo += p;
@@ -26,7 +27,7 @@ before(async () => {
   servidor = criarServidor();
   base = await ouvir(servidor);
 });
-after(() => { servidor.close(); alexa.close(); });
+after(() => { servidor.close(); alexa.close(); mock.timers.reset(); });
 beforeEach(() => { abrirDb(':memory:'); pedidos = []; respostas = []; });
 
 async function post(extra) {
@@ -69,6 +70,23 @@ test('chuva nova só depois de 30 min sem chuva, em UTC ou com fuso -03:00', () 
   assert.equal(comecouChuva(atual, em('2026-12-28T08:31:00.000-03:00'), agora), false);
   assert.equal(comecouChuva(atual, em('2026-12-28T11:29:00.000Z'), agora), true);
   assert.equal(comecouChuva(atual, em('2026-12-28T08:29:00.000-03:00'), agora), true);
+});
+
+test('avisa só das 8h às 20h de Fortaleza', () => {
+  const as = h => comecouChuva({ chuva: true, idade_s: 0 }, [], Date.parse(`2026-12-28T${h}-03:00`));
+  assert.equal(as('07:59:59'), false);
+  assert.equal(as('08:00:00'), true);
+  assert.equal(as('19:59:59'), true);
+  assert.equal(as('20:00:00'), false);
+  assert.equal(as('02:20:00'), false);
+  assert.equal(as('00:10:00'), false);
+});
+
+test('chuva que começou antes das 8h é avisada uma vez a partir das 8h', () => {
+  const atual = { chuva: true, idade_s: 0 }, r = t => ({ medido_em: t, recebido_em: t });
+  const antes = [r('2026-12-28T07:40:00-03:00'), r('2026-12-28T07:58:00-03:00')];
+  assert.equal(comecouChuva(atual, antes, Date.parse('2026-12-28T08:03:00-03:00')), true);
+  assert.equal(comecouChuva(atual, [...antes, r('2026-12-28T08:03:00-03:00')], Date.parse('2026-12-28T08:08:00-03:00')), false);
 });
 
 test('repete em erro 5xx, desiste em 4xx e fica desligado sem token', async () => {

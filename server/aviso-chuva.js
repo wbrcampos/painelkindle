@@ -3,13 +3,23 @@
 const SECO_MS = 30 * 60_000;     // o sensor oscila perto do limiar: só é chuva nova após 30 min sem chuva
 const ATRASO_MAX_MS = 5 * 60_000; // leitura reenviada depois de queda do Wi-Fi não vira aviso
 const ESPERAS_MS = [5_000, 20_000];
+const HORA_INICIO = 8, HORA_FIM = 20;   // avisa das 8h às 19h59, no fuso do painel
+const TZ = process.env.TZ_PAINEL || 'America/Fortaleza';
+
+const fmtHora = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' });
+function noHorario(ms) {
+  const h = +fmtHora.format(ms);
+  return h >= HORA_INICIO && h < HORA_FIM;
+}
 
 const atrasada = r => Date.parse(r.recebido_em) - Date.parse(r.medido_em) > ATRASO_MAX_MS;
 
 // `anteriores`: leituras com chuva já gravadas, sem a atual
 export function comecouChuva(leitura, anteriores, agora = Date.now()) {
   if (!leitura.chuva || leitura.idade_s * 1000 > ATRASO_MAX_MS) return false;
-  return !anteriores.some(r => !atrasada(r) && agora - Date.parse(r.medido_em) < SECO_MS);
+  if (!noHorario(agora)) return false;
+  // chuva fora do horário não foi avisada: se continuar às 8h, o aviso sai nessa hora
+  return !anteriores.some(r => !atrasada(r) && noHorario(Date.parse(r.recebido_em)) && agora - Date.parse(r.medido_em) < SECO_MS);
 }
 
 export async function dispararAlexa(esperas = ESPERAS_MS) {
