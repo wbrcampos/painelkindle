@@ -36,9 +36,9 @@ Rotas:
 
 O painel mostra a temperatura da previsão e, ao lado, a última leitura de `CLIMA_DISPOSITIVO` com chuva e umidade da estação. Máxima, mínima, vento e umidade da cidade continuam vindo do Open-Meteo.
 
-Quando a estação informa chuva, o servidor dispara a rotina do Voice Monkey. O aviso só sai das 8h às 20h, no fuso do painel; se a chuva começou antes das 8h e continua, ele sai na primeira leitura depois das 8h. O aviso sai uma vez por chuva: só volta a falar depois de 30 min sem nenhuma leitura de chuva. Leituras reenviadas com mais de 5 min de atraso não geram aviso.
+Quando a estação informa chuva com `chuva_raw` abaixo de 500 (quanto menor, mais molhada a placa) e isso não se desfaz em 2 min, o servidor dispara a rotina do Voice Monkey. O aviso só sai das 8h às 20h, no fuso do painel; se a chuva começou antes das 8h e continua, ele sai pouco depois das 8h. O aviso sai uma vez por chuva: o próximo exige 30 min de intervalo e que a placa tenha secado por completo (`chuva_raw` de 1000 ou mais). Leituras reenviadas com mais de 5 min de atraso são ignoradas no aviso.
 
-Na subida, o servidor cria a tabela `clima_leituras` se ela ainda não existir. Não há migração separada.
+Na subida, o servidor cria as tabelas `clima_leituras` e `clima_avisos` se ainda não existirem. Não há migração separada.
 
 Exemplos (troque o host, o token da estação e o `PAINEL_TOKEN`):
 ```
