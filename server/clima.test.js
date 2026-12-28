@@ -29,7 +29,7 @@ after(async () => {
 });
 
 const leitura = (extra = {}) => ({
-  dispositivo: 'quintal', temp: 28.4, umid: 74.0, chuva: true, chuva_raw: 412, idade_s: 0, ...extra,
+  dispositivo: 'quintal', temp: 28.4, umid: 74.0, chuva: true, chuva_raw: 300, idade_s: 0, ...extra,
 });
 
 async function post(corpo, token = process.env.CLIMA_DEVICE_TOKEN) {
@@ -50,7 +50,7 @@ test('POST grava leitura e GET atual devolve com desatualizado', async () => {
   assert.equal(j.temp, 28.4);
   assert.equal(j.umid, 74);
   assert.equal(j.chuva, true);
-  assert.equal(j.chuva_raw, 412);
+  assert.equal(j.chuva_raw, 300);
   assert.equal(j.desatualizado, false);
   assert.match(j.medido_em, /-03:00$/);
   assert.ok(Math.abs(Date.now() - Date.parse(j.medido_em)) < 5000);
@@ -88,7 +88,7 @@ test('POST recusa temp e umid fora da faixa', async () => {
 });
 
 test('POST aceita temp e umid null quando o DHT22 falha', async () => {
-  const r = await post(leitura({ dispositivo: 'varanda', temp: null, umid: null, chuva: false }));
+  const r = await post(leitura({ dispositivo: 'varanda', temp: null, umid: null, chuva: false, chuva_raw: 1023 }));
   assert.equal(r.status, 201);
   const atual = await fetch(base + '/api/clima/atual?dispositivo=varanda&t=painel-teste');
   assert.equal(atual.status, 200);
@@ -118,6 +118,17 @@ test('idade_s atrasa medido_em e GET historico ordena crescente', async () => {
   assert.ok(j.leituras[0].medido_em < j.leituras[1].medido_em);
   const atual = await (await fetch(base + '/api/clima/atual?dispositivo=jardim&t=painel-teste')).json();
   assert.equal(atual.temp, 22);
+});
+
+test('chuva no endpoint segue chuva_raw abaixo de 350, mesmo se a estação marcar chuva', async () => {
+  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 412 }))).status, 201);
+  const acima = await (await fetch(base + '/api/clima/atual?dispositivo=limiar&t=painel-teste')).json();
+  assert.equal(acima.chuva, false);
+  assert.equal(acima.chuva_raw, 412);
+  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 349 }))).status, 201);
+  const abaixo = await (await fetch(base + '/api/clima/atual?dispositivo=limiar&t=painel-teste')).json();
+  assert.equal(abaixo.chuva, true);
+  assert.equal(abaixo.chuva_raw, 349);
 });
 
 test('GET atual devolve 404 sem leitura', async () => {

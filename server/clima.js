@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { avisarChuva } from './aviso-chuva.js';
+import { avisarChuva, RAW_CHUVA } from './aviso-chuva.js';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const LIMITE_CORPO = 1024;
@@ -167,7 +167,14 @@ export function validarLeitura(corpo) {
     if (!Number.isInteger(corpo.idade_s) || corpo.idade_s < 0) return null;
     idade = corpo.idade_s;
   }
-  return { dispositivo, temp: temp.valor, umid: umid.valor, chuva: corpo.chuva, chuva_raw: chuvaRaw, idade_s: idade };
+  // Com chuva_raw, o limiar do servidor manda: abaixo de 350 é chuva. Sem o valor, vale o que a estação disse.
+  const chuva = chuvaRaw == null ? corpo.chuva : chuvaRaw < RAW_CHUVA;
+  return { dispositivo, temp: temp.valor, umid: umid.valor, chuva, chuva_raw: chuvaRaw, idade_s: idade };
+}
+
+function chuvaPadrao(row) {
+  if (row.chuva_raw == null) return !!row.chuva;
+  return row.chuva_raw < RAW_CHUVA;
 }
 
 function linhaPublica(row) {
@@ -177,7 +184,7 @@ function linhaPublica(row) {
     dispositivo: row.dispositivo,
     temp: row.temp,
     umid: row.umid,
-    chuva: !!row.chuva,
+    chuva: chuvaPadrao(row),
     chuva_raw: row.chuva_raw,
     medido_em: row.medido_em,
     recebido_em: row.recebido_em,
