@@ -56,6 +56,20 @@ test('chuva que continua por 2 min gera um aviso só', async () => {
   assert.equal(avisos, 1);
 });
 
+test('só avisa com chuva_raw abaixo de 500; sem chuva_raw vale o que a estação diz', async () => {
+  relogio('12:00:00');
+  ler(500); await passar(5);
+  ler(595); await passar(5);
+  assert.equal(avisos, 0);
+  ler(499); await passar(1); ler(550); await passar(5);
+  assert.equal(avisos, 0);
+  ler(499); await passar(3);
+  assert.equal(avisos, 1);
+  db = abrirDb(':memory:');
+  ler(null, { chuva: true }); await passar(3);
+  assert.equal(avisos, 2);
+});
+
 test('oscilação não impede o aviso da chuva que vem logo depois', async () => {
   relogio('12:00:00');
   ler(597); ler(800); await passar(1);

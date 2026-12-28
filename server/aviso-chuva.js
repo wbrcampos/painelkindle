@@ -2,6 +2,7 @@
 // https://voicemonkey.io/docs/api/trigger
 const CONFIRMA_MS = 2 * 60_000;   // a estação manda na hora quando muda: 2 min sem voltar a "seco" confirmam a chuva
 const INTERVALO_MS = 30 * 60_000; // mínimo entre dois avisos
+const RAW_CHUVA = 500;            // só avisa abaixo disto; a estação já marca chuva perto de 600
 const RAW_SECO = 1000;            // placa seca de verdade; secando, ela oscila perto do limiar (~600) por horas
 const ATRASO_MAX_MS = 5 * 60_000; // leitura reenviada depois de queda do Wi-Fi não vira aviso
 const ESPERAS_MS = [5_000, 20_000];
@@ -13,6 +14,8 @@ function noHorario(ms) {
   const h = +fmtHora.format(ms);
   return h >= HORA_INICIO && h < HORA_FIM;
 }
+
+const chovendo = l => l.chuva && (l.chuva_raw == null || l.chuva_raw < RAW_CHUVA);
 
 // Depois de um aviso, só há chuva nova se a placa tiver secado por completo.
 export function podeAvisar(db, dispositivo, agora = Date.now()) {
@@ -65,7 +68,7 @@ export function avisarChuva(db, leitura, disparar = dispararAlexa) {
   const { dispositivo } = leitura;
   if (dispositivo !== (process.env.CLIMA_DISPOSITIVO || 'quintal') || leitura.idade_s * 1000 > ATRASO_MAX_MS) return;
   const espera = pendentes.get(dispositivo);
-  if (!leitura.chuva) {
+  if (!chovendo(leitura)) {
     if (espera?.timer) { clearTimeout(espera.timer); pendentes.delete(dispositivo); }
   } else if (!espera) {
     const p = {};
