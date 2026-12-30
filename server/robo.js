@@ -1,6 +1,6 @@
 // Falas do robô de mesa geradas por IA.
 // GET /api/robo/fala com X-Robo-Token devolve { fala, cara }.
-// Usa qualquer API compatível com o formato chat/completions da OpenAI.
+// Usa o Gemini por padrão ou qualquer API compatível com o formato chat/completions da OpenAI.
 import crypto from 'node:crypto';
 import { historicoLeituras, ultimaLeitura } from './clima.js';
 
@@ -140,10 +140,10 @@ export function lerResposta(conteudo, caras) {
 }
 
 async function consultarIa(mensagens, timeoutMs) {
-  const r = await fetch(process.env.IA_URL || 'https://api.openai.com/v1/chat/completions', {
+  const r = await fetch(process.env.IA_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.IA_API_KEY}` },
-    body: JSON.stringify({ model: process.env.IA_MODELO || 'gpt-4o-mini', messages: mensagens }),
+    body: JSON.stringify({ model: process.env.IA_MODELO || 'gemini-3.5-flash-lite', messages: mensagens }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!r.ok) throw new Error(`IA ${r.status} ${(await r.text()).slice(0, 200)}`);

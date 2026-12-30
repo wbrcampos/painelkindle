@@ -11,8 +11,8 @@ Variáveis opcionais:
 - `CLIMA_DB`: caminho do SQLite (padrão `server/clima.sqlite`)
 - `CLIMA_DISPOSITIVO`: estação mostrada no painel e usada no aviso de chuva (padrão `quintal`)
 - `VOICEMONKEY_TOKEN`, `VOICEMONKEY_DEVICE`: token e ID da rotina do Voice Monkey que avisa a chuva na Alexa (sem os dois, o aviso fica desligado)
-- `IA_API_KEY`, `ROBO_TOKEN`: chave da API de IA e senha do robô de mesa para as falas geradas por IA (sem os dois, fica desligado)
-- `IA_URL`, `IA_MODELO`: endpoint compatível com chat/completions e modelo (padrão OpenAI, `gpt-4o-mini`)
+- `IA_API_KEY`, `ROBO_TOKEN`: chave da API de IA (por padrão, do Google AI Studio) e senha do robô de mesa para as falas geradas por IA (sem os dois, fica desligado)
+- `IA_URL`, `IA_MODELO`: endpoint compatível com chat/completions e modelo (padrão Gemini, `gemini-3.5-flash-lite`, disponível no plano gratuito do Google AI Studio)
 - `LAT`, `LON`, `CIDADE`: local do clima
 - `CAL_ICS_URL`: um ou mais links do "Endereço secreto no formato iCal" do Google Agenda, separados por vírgula
 
