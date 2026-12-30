@@ -14,9 +14,6 @@ Variáveis opcionais:
 - `IA_API_KEY`, `ROBO_TOKEN`: chave da API de IA (por padrão, do Google AI Studio) e senha do robô de mesa para as falas geradas por IA (sem os dois, fica desligado)
 - `IA_URL`, `IA_MODELO`: endpoint compatível com chat/completions e modelo (padrão Gemini, `gemini-3.5-flash-lite`, disponível no plano gratuito do Google AI Studio)
 - `LAT`, `LON`, `CIDADE`: local do clima
-- `VPS_NOME`, `VPS_REMOTAS`, `VPS_TOKEN`: nome desta VPS no painel (padrão `principal`), nomes das outras separados por vírgula e o token que elas usam
-- `SITES`: sites ou APIs testados a cada minuto, como `Loja=https://loja.com.br, API=https://api.exemplo.com/saude`
-- `VPS_IGNORAR`: processos do pm2 que não devem ser vigiados, separados por vírgula (definir em cada VPS)
 - `CAL_ICS_URL`: um ou mais links do "Endereço secreto no formato iCal" do Google Agenda, separados por vírgula
 
 Gere um token forte para a estação:
@@ -46,18 +43,6 @@ O painel mostra a temperatura da previsão e, ao lado, a última leitura de `CLI
 
 Quando a estação informa chuva com `chuva_raw` abaixo de 350 (quanto menor, mais molhada a placa) e isso não se desfaz em 2 min, o servidor dispara a rotina do Voice Monkey. O aviso só sai das 8h às 20h, no fuso do painel; se a chuva começou antes das 8h e continua, ele sai pouco depois das 8h. O aviso sai uma vez por chuva: o próximo exige 30 min de intervalo e que a placa tenha secado por completo (`chuva_raw` de 1000 ou mais). Leituras reenviadas com mais de 5 min de atraso são ignoradas no aviso.
 
-A área dos compromissos se alterna a cada 5 min com o estado das VPS: processos do pm2, disco, memória e CPU. Isso exige `INTERVALO_PAINEL=5` no Kindle; com 10, ele baixa sempre a mesma tela. A tela das VPS fica fixa até normalizar quando, em duas checagens seguidas (uma por minuto), um processo está parado, com erro ou reiniciando, o disco está em 90% ou mais, ou o pm2 não responde. Também fica fixa se uma das outras VPS passa 3 min sem enviar. Tocar na metade direita dela mostra os compromissos por 3 min. Se a VPS do painel cair, o Kindle só mostra "Servidor inacessivel" no rodapé.
-
-Os endereços de `SITES` aparecem abaixo das VPS. O painel abre cada um pela internet; erro HTTP (menos 401 e 403, que só pedem login), certificado inválido ou 15 s sem resposta em duas checagens seguidas também fixam a tela.
-
-A VPS do painel é acompanhada quando ele roda no pm2 ou quando `VPS_REMOTAS` está definida. As outras enviam o estado delas para `POST /api/vps` (`X-Vps-Token`). No painel, defina `VPS_TOKEN` (gere como o da estação) e `VPS_REMOTAS=site,banco,bot`. Em cada uma das outras (Node 18.15 ou mais novo):
-```
-curl -fsSO https://raw.githubusercontent.com/wbrcampos/painelkindle/main/server/vps-agente.mjs
-PAINEL_URL=http://SEU-VPS:8090 VPS_TOKEN=o-mesmo-token VPS_NOME=site pm2 start vps-agente.mjs --name vps-agente
-pm2 save
-```
-`VPS_NOME` precisa ser um dos nomes de `VPS_REMOTAS`. Sem HTTPS, o token passa em texto aberto; ele só serve para enviar estado.
-
 Na subida, o servidor cria as tabelas `clima_leituras` e `clima_avisos` se ainda não existirem. Não há migração separada.
 
 Exemplos (troque o host, o token da estação e o `PAINEL_TOKEN`):
@@ -81,6 +66,6 @@ Para deixar rodando: pm2 (`pm2 start server.js --name painel`) ou systemd.
 2. Copie a pasta `kindle/painel` para `extensions/` na raiz do Kindle, pelo USB.
 3. No KUAL, abra **Painel → Iniciar painel**. Para voltar ao Kindle normal, use **Parar painel**.
 
-O painel é baixado a cada 5 min (`INTERVALO_PAINEL`) e a hora é escrita a cada minuto, só na área do relógio (refresh parcial). A cada 60 min ele faz um refresh completo para limpar o fantasma do e-ink.
+O painel é baixado a cada 10 min (`INTERVALO_PAINEL`) e a hora é escrita a cada minuto, só na área do relógio (refresh parcial). A cada 60 min ele faz um refresh completo para limpar o fantasma do e-ink.
 
 O log fica em `extensions/painel/painel.log`.
