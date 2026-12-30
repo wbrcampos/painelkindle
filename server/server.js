@@ -14,7 +14,7 @@ import sharp from 'sharp';
 import ical from 'node-ical';
 import { abrirDb, rotaClimaPublica, tratarClima, ultimaLeitura } from './clima.js';
 import { criarRobo, rotaRobo, tratarRobo } from './robo.js';
-import { estadoVps, monitorarVps, vezDaVps } from './vps.js';
+import { listarVps, monitorarVps, rotaVps, tratarVps, vezDaVps } from './vps.js';
 
 // Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
 dns.setDefaultResultOrder('ipv4first');
@@ -445,37 +445,39 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
       <div style="display: flex; font-family: Inter; font-size: 20px; color: ${mid}">Chuva: chance % · milímetros na hora</div>
     </div>`;
 
-  // --- estado da VPS (alterna com os compromissos; fixa quando há falha) ---
-  const barra = pct => `<div style="display: flex; height: 12px; border: 2px solid #000; border-radius: 6px"><div style="display: flex; width: ${Math.min(100, pct)}%; background: #000"></div></div>`;
+  // --- estado das VPS (alterna com os compromissos; fixa quando há falha) ---
+  const corta = (t, n) => { const x = semEmoji(t); return esc(x.length > n ? x.slice(0, n - 1).trimEnd() + '…' : x); };
+  const textoFalhas = fs => fs.length === 1 ? `${fs[0].nome} ${fs[0].texto}`.trim() : fs.map(f => f.nome).join(', ');
   const inferiorVps = !vps ? '' : (() => {
-    const falhou = vps.falhas.length > 0;
-    const cabem = ((layout === 'lista' ? 6 : 5) - (falhou ? 1 : 0)) * 2;
-    const ordem = [...vps.servicos].sort((a, b) => a.ok - b.ok || a.nome.localeCompare(b.nome));
-    const mostrados = ordem.length > cabem ? ordem.slice(0, cabem - 1) : ordem, resto = ordem.length - mostrados.length;
-    const desde = falhou && new Intl.DateTimeFormat('pt-BR', { timeZone: CFG.tz, hour: '2-digit', minute: '2-digit' }).format(Math.min(...vps.falhas.map(f => f.desde)));
-    const resumo = vps.falhas.length === 1 ? `${vps.falhas[0].nome.slice(0, 24)} ${vps.falhas[0].texto}`
-      : `${vps.falhas.length} falhas: ${vps.falhas.map(f => f.nome).join(', ')}`;
-    const h = Math.floor(vps.ligada_s / 3600), ligada = h >= 48 ? `${Math.floor(h / 24)} dias` : h >= 1 ? `${h}h` : `${Math.floor(vps.ligada_s / 60)} min`;
-    const medida = (nome, pct) => `
-      <div style="display: flex; flex-direction: column; gap: 6px; flex: 1">
-        <div style="display: flex; justify-content: space-between; align-items: baseline; font-family: Inter; font-size: 22px"><span style="color: ${mid}">${nome}</span><span style="font-weight: 700; font-size: 28px">${pct == null ? '–' : pct + '%'}</span></div>
-        ${barra(pct || 0)}
-      </div>`;
-    const servico = s => `
-      <div style="display: flex; align-items: center; justify-content: space-between; width: 456px; height: 46px; border-bottom: 1px solid #ccc; font-family: Inter; font-size: 25px">
-        <span style="font-weight: ${s.ok ? 500 : 700}">${esc(semEmoji(s.nome).slice(0, 22))}</span>
-        ${s.ok ? `<span style="font-size: 22px; color: ${mid}">${s.texto}</span>`
-          : `<div style="display: flex; padding: 3px 14px; background: #000; color: #fff; border-radius: 16px; font-weight: 700; font-size: 21px">${s.texto}</div>`}
+    const comFalha = vps.filter(v => v.falhas.length), falhas = comFalha.flatMap(v => v.falhas);
+    const altura = layout === 'lista' ? 72 : 54, cabem = layout === 'lista' ? 4 : 5;
+    const linhas = vps.length > cabem ? [...comFalha, ...vps.filter(v => !v.falhas.length)].slice(0, cabem) : vps;
+    const desde = falhas.length && new Intl.DateTimeFormat('pt-BR', { timeZone: CFG.tz, hour: '2-digit', minute: '2-digit' }).format(Math.min(...falhas.map(f => f.desde)));
+    const resumo = comFalha.length === 1 ? `${comFalha[0].nome}: ${textoFalhas(falhas)}` : `Falha em ${comFalha.map(v => v.nome).join(', ')}`;
+    const situacao = v => {
+      const ok = v.servicos.filter(s => !s.problema).length, total = v.servicos.length;
+      return v.aguardando ? 'aguardando' : !total ? 'ligada' : ok === total ? `${total} no ar` : `${ok} de ${total} no ar`;
+    };
+    const medida = n => `
+      <div style="display: flex; flex-direction: column; width: 120px; gap: 4px">
+        <div style="display: flex; justify-content: flex-end; font-weight: 700; font-size: 26px; line-height: 1.1">${n == null ? '–' : n + '%'}</div>
+        <div style="display: flex; height: 8px; border: 1px solid #000; border-radius: 4px"><div style="display: flex; width: ${Math.min(100, n || 0)}%; background: #000"></div></div>
       </div>`;
     return `
-    <div style="display: flex; flex-direction: column; gap: 14px">
-      <div style="display: flex; justify-content: space-between; height: 30px; ${lbl}"><span>VPS · LIGADA HÁ ${ligada.toUpperCase()}</span><span style="font-weight: 500">COMPROMISSOS  ›</span></div>
-      ${falhou ? `<div style="display: flex; align-items: center; justify-content: space-between; height: 72px; padding: 0 24px; background: #000; color: #fff; border-radius: 14px; font-family: Inter">
-        <span style="font-weight: 700; font-size: 34px">${esc(semEmoji(resumo).slice(0, 38))}</span><span style="font-size: 24px">desde ${desde}</span></div>` : ''}
-      <div style="display: flex; gap: 36px">${medida('Disco', vps.disco)}${medida('Memória', vps.memoria)}${medida('CPU', vps.cpu)}</div>
-      <div style="display: flex; flex-wrap: wrap; column-gap: 32px">
-        ${mostrados.map(servico).join('')}
-        ${resto ? `<div style="display: flex; align-items: center; width: 456px; height: 46px; font-family: Inter; font-size: 22px; color: ${mid}">+ ${resto} ${ordem.slice(cabem - 1).every(s => s.ok) ? 'no ar' : 'outros'}</div>` : ''}
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; justify-content: space-between; height: 30px; ${lbl}"><span>SERVIDORES${vps.length > cabem ? ` · ${cabem} DE ${vps.length}` : ''}</span><span style="font-weight: 500">COMPROMISSOS  ›</span></div>
+      ${falhas.length ? `<div style="display: flex; align-items: center; justify-content: space-between; height: 68px; padding: 0 24px; background: #000; color: #fff; border-radius: 14px; font-family: Inter">
+        <span style="font-weight: 700; font-size: 34px">${corta(resumo, 36)}</span><span style="font-size: 24px">desde ${desde}</span></div>` : ''}
+      <div style="display: flex; flex-direction: column; font-family: Inter">
+        <div style="display: flex; justify-content: flex-end; gap: 28px; font-size: 20px; color: ${mid}">${['Disco', 'Memória', 'CPU'].map(x => `<div style="display: flex; justify-content: flex-end; width: 120px">${x}</div>`).join('')}</div>
+        ${linhas.map(v => `
+        <div style="display: flex; align-items: center; height: ${altura}px; border-bottom: 1px solid #ccc">
+          <div style="display: flex; width: 224px; white-space: nowrap; font-weight: 700; font-size: 28px">${corta(v.nome, 13)}</div>
+          <div style="display: flex; flex: 1">${v.falhas.length
+            ? `<div style="display: flex; padding: 3px 14px; background: #000; color: #fff; border-radius: 16px; font-weight: 700; font-size: 21px">${corta(textoFalhas(v.falhas), 20)}</div>`
+            : `<span style="font-size: 23px; color: ${mid}">${situacao(v)}</span>`}</div>
+          <div style="display: flex; gap: 28px">${medida(v.disco)}${medida(v.memoria)}${medida(v.cpu)}</div>
+        </div>`).join('')}
       </div>
     </div>`;
   })();
@@ -522,21 +524,22 @@ const gerarFalaRobo = criarRobo({ previsao: clima });
 export function criarServidor() {
   return http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
-    // POST da estação usa só X-Device-Token e o robô só X-Robo-Token; as demais rotas seguem o PAINEL_TOKEN.
-    if (!rotaClimaPublica(req, u) && !rotaRobo(req, u) && CFG.token && u.searchParams.get('t') !== CFG.token) { res.writeHead(403).end(); return; }
+    // POST da estação usa só X-Device-Token e o robô só X-Robo-Token e as outras VPS só X-Vps-Token; as demais rotas seguem o PAINEL_TOKEN.
+    if (!rotaClimaPublica(req, u) && !rotaRobo(req, u) && !rotaVps(req, u) && CFG.token && u.searchParams.get('t') !== CFG.token) { res.writeHead(403).end(); return; }
     try {
       if (await tratarClima(req, res, u)) return;
+      if (rotaVps(req, u)) { await tratarVps(req, res); return; }
       if (rotaRobo(req, u)) { await tratarRobo(req, res, u, gerarFalaRobo); return; }
       if (u.pathname === '/painel.png') {
         const bat = (u.searchParams.get('bat') || '').replace(/\D/g, '').slice(0, 3);
         let pag = +(u.searchParams.get('pag') || 0) || 0;
         const vista = u.searchParams.get('vista') === 'horas' ? 'horas' : '';
-        const vps = !vista && !pag && vezDaVps(estadoVps()) ? estadoVps() : null;
+        const lista = listarVps(), vps = !vista && !pag && vezDaVps(lista) ? lista : null;
         // o toque sempre soma uma página: saindo da VPS, a primeira a mostrar é a 1
         if (pag > 0) pag -= kindleNaVps ? 1 : 0;
         else if (bat && !vista) kindleNaVps = !!vps;
         const est = leituraEstacao();
-        const k = `${bat}|${pag}|${vista}|${vps?.em || ''}|${est?.medido_em || ''}`, hit = cache.get(k);
+        const k = `${bat}|${pag}|${vista}|${vps?.map(v => `${v.em}:${v.falhas.length}`) || ''}|${est?.medido_em || ''}`, hit = cache.get(k);
         let buf = hit && Date.now() - hit.at < 60e3 ? hit.buf : null;
         if (!buf) { buf = await renderPainel({ bat, pag, vista, vps }); cache.clear(); cache.set(k, { at: Date.now(), buf }); }
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(buf);
