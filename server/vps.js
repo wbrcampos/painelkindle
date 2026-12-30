@@ -1,4 +1,5 @@
-// Estado das VPS para o painel: esta é lida aqui; as outras enviam o delas (vps-agente.mjs) em POST /api/vps.
+// Estado das VPS e dos sites para o painel: esta VPS é lida aqui; as outras enviam o delas (vps-agente.mjs)
+// em POST /api/vps; os sites são abertos daqui, pelo endereço público.
 import crypto from 'node:crypto';
 import { json, lerCorpo, taxaOk } from './clima.js';
 import { CHECAGEM_MS, coletar } from './vps-agente.mjs';
@@ -39,7 +40,8 @@ let inicio = null;           // quando o painel começou a acompanhar
 
 const nomeLocal = () => process.env.VPS_NOME || 'principal';
 function registrar(nome, coleta, agora = Date.now()) {
-  estados.set(nome, avaliar(estados.get(nome), { ...coleta, em: agora }));
+  const procs = coleta.procs && coleta.procs.filter(p => p.nome !== 'vps-agente');   // o agente não é uma aplicação
+  estados.set(nome, avaliar(estados.get(nome), { ...coleta, procs, em: agora }));
 }
 
 // Uma linha por VPS, na ordem: esta e depois as de VPS_REMOTAS. Vazio enquanto não há o que mostrar.
@@ -52,6 +54,37 @@ export function listarVps(agora = Date.now()) {
   });
 }
 
+// SITES="Loja=https://loja.com.br, https://api.exemplo.com/saude"; sem nome, vale o domínio
+export function lerSites(texto = process.env.SITES || '') {
+  return texto.split(',').map(s => s.trim()).filter(Boolean).map(s => {
+    const [, nome, url] = s.match(/^(?:([^=]*?)\s*=\s*)?(https?:\/\/.*)$/i) || [];
+    if (!url || !URL.canParse(url)) return { nome: s.split('=')[0].trim(), url: null };
+    return { nome: nome || new URL(url).hostname.replace(/^www\./, ''), url };
+  });
+}
+
+// Devolve o problema, ou '' se o site responde. 401 e 403 contam como resposta: a página só pede login.
+export async function testarSite(url, espera = 15_000) {
+  if (!url) return 'endereço inválido';
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': 'painel-kindle' }, signal: AbortSignal.timeout(espera) });
+    r.body?.cancel().catch(() => {});
+    return r.status < 400 || r.status === 401 || r.status === 403 ? '' : `erro ${r.status}`;
+  } catch (e) { return /CERT|SELF_SIGNED/.test(e.cause?.code || '') ? 'certificado' : 'sem resposta'; }
+}
+
+export function avaliarSite(anterior, nome, problema, em) {
+  if (!problema) return { nome, em, vezes: 0, falhas: [] };
+  const vezes = (anterior?.vezes || 0) + 1, desde = anterior?.vezes ? anterior.desde : em;
+  return { nome, em, vezes, desde, falhas: vezes >= FALHAS_SEGUIDAS ? [{ nome: '', texto: problema, desde }] : [] };
+}
+
+let sites = [];
+export const listarSites = () => sites;
+async function verificarSites() {
+  sites = await Promise.all(lerSites().map(async ({ nome, url }, i) => avaliarSite(sites[i], nome, await testarSite(url), Date.now())));
+}
+
 // Mostrar as VPS agora? Com falha, sempre; sem falha, alterna com os compromissos.
 export function vezDaVps(lista, agora = Date.now()) {
   if (!lista.length) return false;
@@ -59,13 +92,14 @@ export function vezDaVps(lista, agora = Date.now()) {
 }
 
 export async function monitorarVps() {
-  if (process.env.pm_id === undefined && !remotas().length) return;   // painel fora do pm2 e nenhuma VPS configurada
+  if (process.env.pm_id === undefined && !remotas().length && !lerSites().length) return;   // fora do pm2 e nada configurado
   if (inicio === null) {
     inicio = Date.now();
     console.log('vps: acompanhando', [nomeLocal(), ...remotas()].join(', '));
+    if (lerSites().length) console.log('sites: acompanhando', lerSites().map(s => s.nome).join(', '));
     if (remotas().length && !process.env.VPS_TOKEN) console.error('vps: falta VPS_TOKEN; as outras VPS serão recusadas');
   }
-  try { registrar(nomeLocal(), await coletar()); }
+  try { await Promise.all([coletar().then(c => registrar(nomeLocal(), c)), verificarSites()]); }
   catch (e) { console.error('vps falhou:', e.message); }
   setTimeout(monitorarVps, CHECAGEM_MS).unref();
 }

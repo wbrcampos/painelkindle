@@ -7,7 +7,7 @@ process.env.VPS_TOKEN = 'token-vps';
 process.env.VPS_NOME = 'casa';
 process.env.VPS_REMOTAS = 'site, banco';
 const { lerPm2 } = await import('./vps-agente.mjs');
-const { avaliar, listarVps, monitorarVps, tratarVps, vezDaVps } = await import('./vps.js');
+const { avaliar, avaliarSite, lerSites, listarSites, listarVps, monitorarVps, testarSite, tratarVps, vezDaVps } = await import('./vps.js');
 
 let n = 0;
 const ids = {};
@@ -71,13 +71,46 @@ test('alterna a cada 5 min mesmo com o relógio do Kindle uns segundos fora; com
   assert.equal(vezDaVps([], t0), false);
 });
 
-let servidor, base;
+let servidor, base, alvo, sites;
 before(async () => {
   servidor = http.createServer(tratarVps);
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${servidor.address().port}/api/vps`;
 });
-after(() => servidor.close());
+before(async () => {
+  alvo = http.createServer((req, res) => {
+    if (req.url === '/lento') return;
+    if (req.url === '/redir') return res.writeHead(302, { Location: '/ok' }).end();
+    res.writeHead(+req.url.slice(1) || 200).end('oi');
+  });
+  await new Promise(ok => alvo.listen(0, '127.0.0.1', ok));
+  sites = `http://127.0.0.1:${alvo.address().port}`;
+});
+after(() => { servidor.close(); alvo.closeAllConnections(); alvo.close(); });
+
+test('lê a lista de sites com e sem nome', () => {
+  assert.deepEqual(lerSites('Loja=https://loja.com.br/?a=1, https://www.api.com/saude ,Torto=loja.com'), [
+    { nome: 'Loja', url: 'https://loja.com.br/?a=1' }, { nome: 'api.com', url: 'https://www.api.com/saude' }, { nome: 'Torto', url: null }]);
+  assert.deepEqual(lerSites(''), []);
+});
+
+test('site no ar, com login, com erro, travado e fora do ar', async () => {
+  assert.equal(await testarSite(`${sites}/ok`), '');
+  assert.equal(await testarSite(`${sites}/redir`), '');
+  assert.equal(await testarSite(`${sites}/401`), '');
+  assert.equal(await testarSite(`${sites}/404`), 'erro 404');
+  assert.equal(await testarSite(`${sites}/502`), 'erro 502');
+  assert.equal(await testarSite(`${sites}/lento`, 100), 'sem resposta');
+  assert.equal(await testarSite('http://127.0.0.1:1/'), 'sem resposta');
+  assert.equal(await testarSite(null), 'endereço inválido');
+});
+
+test('site só vira falha na segunda checagem ruim seguida', () => {
+  const a = avaliarSite(undefined, 'x', 'erro 502', 1), b = avaliarSite(a, 'x', 'erro 502', 2);
+  assert.deepEqual([a.falhas.length, b.falhas], [0, [{ nome: '', texto: 'erro 502', desde: 1 }]]);
+  assert.equal(avaliarSite(avaliarSite(b, 'x', '', 3), 'x', 'erro 502', 4).falhas.length, 0);
+});
+
 const enviar = async (corpo, token = 'token-vps') =>
   (await fetch(base, { method: 'POST', headers: { 'X-Vps-Token': token }, body: JSON.stringify(corpo) })).status;
 
@@ -93,8 +126,11 @@ test('recebe só de VPS conhecida, com token e corpo válidos', async () => {
 
 test('VPS que para de enviar, ou nunca enviou, vira falha depois de 3 min', async () => {
   assert.deepEqual(listarVps(), []);
+  process.env.SITES = `Vivo=${sites}/ok, Quebrado=${sites}/500`;
   await monitorarVps();
-  await enviar({ nome: 'site', ...coleta([proc('api')]) });
+  assert.deepEqual(listarSites().map(s => [s.nome, s.vezes, s.falhas.length]), [['Vivo', 0, 0], ['Quebrado', 1, 0]]);
+  await enviar({ nome: 'site', ...coleta([proc('api'), proc('vps-agente')]) });
+  assert.deepEqual(listarVps().find(v => v.nome === 'site').servicos.map(s => s.nome), ['api']);
   const agora = Date.now(), ver = min => listarVps(agora + min * 60_000).map(v => [v.nome, v.falhas.map(f => f.texto).join()]);
   assert.deepEqual(ver(2), [['casa', ''], ['site', ''], ['banco', '']]);
   assert.deepEqual(ver(4), [['casa', 'sem resposta'], ['site', 'sem resposta'], ['banco', 'sem resposta']]);
