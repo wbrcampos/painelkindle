@@ -11,6 +11,8 @@ Variáveis opcionais:
 - `CLIMA_DB`: caminho do SQLite (padrão `server/clima.sqlite`)
 - `CLIMA_DISPOSITIVO`: estação mostrada no painel e usada no aviso de chuva (padrão `quintal`)
 - `VOICEMONKEY_TOKEN`, `VOICEMONKEY_DEVICE`: token e ID da rotina do Voice Monkey que avisa a chuva na Alexa (sem os dois, o aviso fica desligado)
+- `IA_API_KEY`, `ROBO_TOKEN`: chave da API de IA e senha do robô de mesa para as falas geradas por IA (sem os dois, fica desligado)
+- `IA_URL`, `IA_MODELO`: endpoint compatível com chat/completions e modelo (padrão OpenAI, `gpt-4o-mini`)
 - `LAT`, `LON`, `CIDADE`: local do clima
 - `CAL_ICS_URL`: um ou mais links do "Endereço secreto no formato iCal" do Google Agenda, separados por vírgula
 
@@ -33,6 +35,9 @@ Rotas:
 - `POST /api/clima/leituras`: a estação grava uma leitura (`X-Device-Token`; sem `PAINEL_TOKEN`)
 - `GET /api/clima/atual?dispositivo=quintal`: última leitura (`desatualizado` se tiver mais de 15 min). Com `chuva_raw`, `chuva` é verdadeiro só abaixo de 350
 - `GET /api/clima/historico?dispositivo=quintal&horas=24`: leituras em ordem crescente (`horas` de 1 a 720)
+- `GET /api/robo/fala`: fala de até 40 caracteres e cara para o robô de mesa (`X-Robo-Token`; sem `PAINEL_TOKEN`)
+
+A fala do robô usa a leitura e o histórico da estação, a previsão do Open-Meteo e o estado que o robô envia na URL (`cara`, `energia`, `rabugice`, `tedio`, `desconfia`, `calor`, `seco`). A agenda não é enviada à IA. O servidor consulta a IA no máximo uma vez a cada 2 min e 120 vezes por dia; fora disso, ou se a IA falhar, responde com erro e o robô usa as frases dele. Gere o `ROBO_TOKEN` como o token da estação e coloque o mesmo valor no firmware do robô.
 
 O painel mostra a temperatura da previsão e, ao lado, a última leitura de `CLIMA_DISPOSITIVO` com chuva e umidade da estação. Máxima, mínima, vento e umidade da cidade continuam vindo do Open-Meteo.
 

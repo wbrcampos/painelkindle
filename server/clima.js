@@ -240,20 +240,23 @@ function getAtual(res, u) {
   json(res, 200, leitura);
 }
 
+export function historicoLeituras(dispositivo, horas) {
+  const desde = isoNoFuso(new Date(Date.now() - horas * 3600_000));
+  return banco().prepare(`
+    SELECT id, dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em
+    FROM clima_leituras
+    WHERE dispositivo = ? AND medido_em >= ?
+    ORDER BY medido_em ASC, id ASC
+  `).all(dispositivo, desde).map(linhaPublica);
+}
+
 function getHistorico(res, u) {
   const dispositivo = dispositivoQuery(u);
   if (!dispositivo) { json(res, 400, { ok: false }); return; }
   const bruto = u.searchParams.get('horas');
   const horas = bruto == null || bruto === '' ? 24 : Number(bruto);
   if (!Number.isInteger(horas) || horas < 1 || horas > 720) { json(res, 400, { ok: false }); return; }
-  const desde = isoNoFuso(new Date(Date.now() - horas * 3600_000));
-  const rows = banco().prepare(`
-    SELECT id, dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em
-    FROM clima_leituras
-    WHERE dispositivo = ? AND medido_em >= ?
-    ORDER BY medido_em ASC, id ASC
-  `).all(dispositivo, desde);
-  json(res, 200, { dispositivo, horas, leituras: rows.map(linhaPublica) });
+  json(res, 200, { dispositivo, horas, leituras: historicoLeituras(dispositivo, horas) });
 }
 
 // Devolve true se a rota era de clima e já respondeu.
