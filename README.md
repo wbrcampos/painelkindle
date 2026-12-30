@@ -14,6 +14,7 @@ Variáveis opcionais:
 - `IA_API_KEY`, `ROBO_TOKEN`: chave da API de IA (por padrão, do Google AI Studio) e senha do robô de mesa para as falas geradas por IA (sem os dois, fica desligado)
 - `IA_URL`, `IA_MODELO`: endpoint compatível com chat/completions e modelo (padrão Gemini, `gemini-3.5-flash-lite`, disponível no plano gratuito do Google AI Studio)
 - `LAT`, `LON`, `CIDADE`: local do clima
+- `VPS_IGNORAR`: nomes de processos do pm2 que o painel não deve vigiar, separados por vírgula
 - `CAL_ICS_URL`: um ou mais links do "Endereço secreto no formato iCal" do Google Agenda, separados por vírgula
 
 Gere um token forte para a estação:
@@ -43,6 +44,8 @@ O painel mostra a temperatura da previsão e, ao lado, a última leitura de `CLI
 
 Quando a estação informa chuva com `chuva_raw` abaixo de 350 (quanto menor, mais molhada a placa) e isso não se desfaz em 2 min, o servidor dispara a rotina do Voice Monkey. O aviso só sai das 8h às 20h, no fuso do painel; se a chuva começou antes das 8h e continua, ele sai pouco depois das 8h. O aviso sai uma vez por chuva: o próximo exige 30 min de intervalo e que a placa tenha secado por completo (`chuva_raw` de 1000 ou mais). Leituras reenviadas com mais de 5 min de atraso são ignoradas no aviso.
 
+Quando o painel roda no pm2, a área dos compromissos se alterna a cada 5 min com o estado da VPS: processos do pm2, disco, memória e CPU. Isso exige `INTERVALO_PAINEL=5` no Kindle; com 10, ele baixa sempre a mesma tela. Se um processo parar, der erro ou ficar reiniciando, se o disco chegar a 90% ou se o pm2 não responder em duas checagens seguidas (uma por minuto), a tela da VPS fica fixa até normalizar. Tocar na metade direita dela mostra os compromissos por 3 min. Se a VPS inteira cair, o Kindle só mostra "Servidor inacessivel" no rodapé.
+
 Na subida, o servidor cria as tabelas `clima_leituras` e `clima_avisos` se ainda não existirem. Não há migração separada.
 
 Exemplos (troque o host, o token da estação e o `PAINEL_TOKEN`):
@@ -66,6 +69,6 @@ Para deixar rodando: pm2 (`pm2 start server.js --name painel`) ou systemd.
 2. Copie a pasta `kindle/painel` para `extensions/` na raiz do Kindle, pelo USB.
 3. No KUAL, abra **Painel → Iniciar painel**. Para voltar ao Kindle normal, use **Parar painel**.
 
-O painel é baixado a cada 30 min e a hora é escrita a cada minuto, só na área do relógio (refresh parcial). A cada 60 min ele faz um refresh completo para limpar o fantasma do e-ink.
+O painel é baixado a cada 5 min (`INTERVALO_PAINEL`) e a hora é escrita a cada minuto, só na área do relógio (refresh parcial). A cada 60 min ele faz um refresh completo para limpar o fantasma do e-ink.
 
 O log fica em `extensions/painel/painel.log`.

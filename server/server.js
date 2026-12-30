@@ -14,6 +14,7 @@ import sharp from 'sharp';
 import ical from 'node-ical';
 import { abrirDb, rotaClimaPublica, tratarClima, ultimaLeitura } from './clima.js';
 import { criarRobo, rotaRobo, tratarRobo } from './robo.js';
+import { estadoVps, monitorarVps, vezDaVps } from './vps.js';
 
 // Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
 dns.setDefaultResultOrder('ipv4first');
@@ -262,7 +263,7 @@ export const ZONAS = {
 const SOL = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 2v6M9 5l3-3 3 3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
 const LUA = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 8V2M9 5l3 3 3-3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
 
-function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est = null }) {
+function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est = null, vps = null }) {
   const ink = '#000', mid = '#444', line = '#888';
   const lbl = `font-family: Inter; font-size: 22px; font-weight: 600; letter-spacing: 2px; color: ${ink}`;
   const nomeDia = DIAS[dow(hoje.y, hoje.m, hoje.d)];
@@ -444,6 +445,41 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
       <div style="display: flex; font-family: Inter; font-size: 20px; color: ${mid}">Chuva: chance % · milímetros na hora</div>
     </div>`;
 
+  // --- estado da VPS (alterna com os compromissos; fixa quando há falha) ---
+  const barra = pct => `<div style="display: flex; height: 12px; border: 2px solid #000; border-radius: 6px"><div style="display: flex; width: ${Math.min(100, pct)}%; background: #000"></div></div>`;
+  const inferiorVps = !vps ? '' : (() => {
+    const falhou = vps.falhas.length > 0;
+    const cabem = ((layout === 'lista' ? 6 : 5) - (falhou ? 1 : 0)) * 2;
+    const ordem = [...vps.servicos].sort((a, b) => a.ok - b.ok || a.nome.localeCompare(b.nome));
+    const mostrados = ordem.length > cabem ? ordem.slice(0, cabem - 1) : ordem, resto = ordem.length - mostrados.length;
+    const desde = falhou && new Intl.DateTimeFormat('pt-BR', { timeZone: CFG.tz, hour: '2-digit', minute: '2-digit' }).format(Math.min(...vps.falhas.map(f => f.desde)));
+    const resumo = vps.falhas.length === 1 ? `${vps.falhas[0].nome.slice(0, 24)} ${vps.falhas[0].texto}`
+      : `${vps.falhas.length} falhas: ${vps.falhas.map(f => f.nome).join(', ')}`;
+    const h = Math.floor(vps.ligada_s / 3600), ligada = h >= 48 ? `${Math.floor(h / 24)} dias` : h >= 1 ? `${h}h` : `${Math.floor(vps.ligada_s / 60)} min`;
+    const medida = (nome, pct) => `
+      <div style="display: flex; flex-direction: column; gap: 6px; flex: 1">
+        <div style="display: flex; justify-content: space-between; align-items: baseline; font-family: Inter; font-size: 22px"><span style="color: ${mid}">${nome}</span><span style="font-weight: 700; font-size: 28px">${pct == null ? '–' : pct + '%'}</span></div>
+        ${barra(pct || 0)}
+      </div>`;
+    const servico = s => `
+      <div style="display: flex; align-items: center; justify-content: space-between; width: 456px; height: 46px; border-bottom: 1px solid #ccc; font-family: Inter; font-size: 25px">
+        <span style="font-weight: ${s.ok ? 500 : 700}">${esc(semEmoji(s.nome).slice(0, 22))}</span>
+        ${s.ok ? `<span style="font-size: 22px; color: ${mid}">${s.texto}</span>`
+          : `<div style="display: flex; padding: 3px 14px; background: #000; color: #fff; border-radius: 16px; font-weight: 700; font-size: 21px">${s.texto}</div>`}
+      </div>`;
+    return `
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <div style="display: flex; justify-content: space-between; height: 30px; ${lbl}"><span>VPS · LIGADA HÁ ${ligada.toUpperCase()}</span><span style="font-weight: 500">COMPROMISSOS  ›</span></div>
+      ${falhou ? `<div style="display: flex; align-items: center; justify-content: space-between; height: 72px; padding: 0 24px; background: #000; color: #fff; border-radius: 14px; font-family: Inter">
+        <span style="font-weight: 700; font-size: 34px">${esc(semEmoji(resumo).slice(0, 38))}</span><span style="font-size: 24px">desde ${desde}</span></div>` : ''}
+      <div style="display: flex; gap: 36px">${medida('Disco', vps.disco)}${medida('Memória', vps.memoria)}${medida('CPU', vps.cpu)}</div>
+      <div style="display: flex; flex-wrap: wrap; column-gap: 32px">
+        ${mostrados.map(servico).join('')}
+        ${resto ? `<div style="display: flex; align-items: center; width: 456px; height: 46px; font-family: Inter; font-size: 22px; color: ${mid}">+ ${resto} ${ordem.slice(cabem - 1).every(s => s.ok) ? 'no ar' : 'outros'}</div>` : ''}
+      </div>
+    </div>`;
+  })();
+
   return `
   <div style="width: ${CFG.width}px; height: ${CFG.height}px; display: flex; flex-direction: column; background: #fff; color: ${ink}; padding: 56px 64px 0; box-sizing: border-box">
     <div style="display: flex; justify-content: space-between; height: 30px; ${lbl}">
@@ -462,18 +498,18 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
     <div style="display: flex; height: 5px; background: #000; margin: 16px 0"></div>
     <div style="display: flex; flex-direction: column; gap: 16px">${clima}</div>
     <div style="display: flex; height: 5px; background: #000; margin: 18px 0"></div>
-    ${vista === 'horas' ? inferiorHoras : layout === 'lista' ? inferiorLista : inferiorNormal}
+    ${vista === 'horas' ? inferiorHoras : vps ? inferiorVps : layout === 'lista' ? inferiorLista : inferiorNormal}
   </div>`;
 }
 
-export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT } = {}) {
+export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT, vps = null } = {}) {
   const hoje = agora();
   const [c, evs] = await Promise.all([
     clima().catch(e => (console.error('clima falhou:', e.message), null)),
     agenda(hoje),
   ]);
   const est = leituraEstacao();
-  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista, layout, est })), { width: CFG.width, height: CFG.height, fonts: FONTS });
+  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista, layout, est, vps })), { width: CFG.width, height: CFG.height, fonts: FONTS });
   const png = new Resvg(svg, { background: '#fff' }).render().asPng();
   // 8 bits em tons de cinza: o formato que o e-ink e o FBInk mostram direto
   return sharp(png).flatten({ background: '#fff' }).grayscale().toColourspace('b-w').png({ compressionLevel: 9 }).toBuffer();
@@ -481,6 +517,7 @@ export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT }
 
 // ---------- servidor ----------
 const cache = new Map();
+let kindleNaVps = false;   // o que o Kindle mostrava antes do toque
 const gerarFalaRobo = criarRobo({ previsao: clima });
 export function criarServidor() {
   return http.createServer(async (req, res) => {
@@ -492,12 +529,16 @@ export function criarServidor() {
       if (rotaRobo(req, u)) { await tratarRobo(req, res, u, gerarFalaRobo); return; }
       if (u.pathname === '/painel.png') {
         const bat = (u.searchParams.get('bat') || '').replace(/\D/g, '').slice(0, 3);
-        const pag = +(u.searchParams.get('pag') || 0) || 0;
+        let pag = +(u.searchParams.get('pag') || 0) || 0;
         const vista = u.searchParams.get('vista') === 'horas' ? 'horas' : '';
+        const vps = !vista && !pag && vezDaVps(estadoVps()) ? estadoVps() : null;
+        // o toque sempre soma uma página: saindo da VPS, a primeira a mostrar é a 1
+        if (pag > 0) pag -= kindleNaVps ? 1 : 0;
+        else if (bat && !vista) kindleNaVps = !!vps;
         const est = leituraEstacao();
-        const k = `${bat}|${pag}|${vista}|${est?.medido_em || ''}`, hit = cache.get(k);
+        const k = `${bat}|${pag}|${vista}|${vps?.em || ''}|${est?.medido_em || ''}`, hit = cache.get(k);
         let buf = hit && Date.now() - hit.at < 60e3 ? hit.buf : null;
-        if (!buf) { buf = await renderPainel({ bat, pag, vista }); cache.clear(); cache.set(k, { at: Date.now(), buf }); }
+        if (!buf) { buf = await renderPainel({ bat, pag, vista, vps }); cache.clear(); cache.set(k, { at: Date.now(), buf }); }
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(buf);
       } else if (u.pathname === '/zonas.txt') {     // áreas de toque: nome x1 x2 y1 y2
         const d = desloc(LAYOUT);
@@ -520,8 +561,10 @@ if (process.argv[2] === 'render') {
   console.log('ok');
 } else {
   abrirDb();
-  const entrada = process.argv[1] && path.resolve(process.argv[1]);
-  if (entrada === fileURLToPath(import.meta.url)) {
+  // no pm2, argv[1] é o script do próprio pm2 e o caminho real vem em pm_exec_path
+  const entradas = [process.argv[1], process.env.pm_exec_path].filter(Boolean).map(p => path.resolve(p));
+  if (entradas.includes(fileURLToPath(import.meta.url))) {
+    monitorarVps();
     criarServidor().listen(CFG.port, () => console.log('painel na porta', CFG.port));
   }
 }
