@@ -88,7 +88,7 @@ function banco() {
   return db;
 }
 
-function json(res, status, corpo) {
+export function json(res, status, corpo) {
   const buf = Buffer.from(JSON.stringify(corpo));
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length });
   res.end(buf);
@@ -107,7 +107,7 @@ function tokenDispositivoOk(recebido) {
 }
 
 const hits = new Map();
-function taxaOk(ip) {
+export function taxaOk(ip) {
   const agora = Date.now();
   const recentes = (hits.get(ip) || []).filter(t => agora - t < JANELA_TAXA_MS);
   if (recentes.length >= LIMITE_TAXA) {
@@ -119,7 +119,7 @@ function taxaOk(ip) {
   return true;
 }
 
-function lerCorpo(req, limite) {
+export function lerCorpo(req, limite) {
   return new Promise((resolve, reject) => {
     const declarado = Number(req.headers['content-length']);
     if (Number.isFinite(declarado) && declarado > limite) {

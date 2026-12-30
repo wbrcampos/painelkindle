@@ -1,7 +1,7 @@
 # Ajuste aqui ------------------------------------------------------------
 SERVIDOR="http://SEU-VPS:8090"     # endereço do server.js
 TOKEN=""                           # o mesmo PAINEL_TOKEN do servidor (ou vazio)
-INTERVALO_PAINEL=10                # minutos entre downloads do painel (contagem "em 1h20")
+INTERVALO_PAINEL=5                 # minutos entre downloads; com 5, compromissos e VPS se alternam
 LIMPEZA_TOTAL=60                   # minutos entre refresh completo (tira o fantasma)
 LUZ=0                              # luz de fundo com o painel rodando: 0 = apagada (até 24); vazio = não mexe
 LUZ_ACESA=12                       # intensidade ao tocar no botão LUZ (1 a 24)
