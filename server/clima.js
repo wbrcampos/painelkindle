@@ -167,7 +167,7 @@ export function validarLeitura(corpo) {
     if (!Number.isInteger(corpo.idade_s) || corpo.idade_s < 0) return null;
     idade = corpo.idade_s;
   }
-  // Com chuva_raw, o limiar do servidor manda: abaixo de 350 é chuva. Sem o valor, vale o que a estação disse.
+  // Com chuva_raw, o limiar do servidor manda: abaixo de 590 é chuva. Sem o valor, vale o que a estação disse.
   const chuva = chuvaRaw == null ? corpo.chuva : chuvaRaw < RAW_CHUVA;
   return { dispositivo, temp: temp.valor, umid: umid.valor, chuva, chuva_raw: chuvaRaw, idade_s: idade };
 }
