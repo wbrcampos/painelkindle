@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test clima.test.js aviso-chuva.test.js",
+    "test": "node --test clima.test.js aviso-chuva.test.js robo.test.js",
     "start": "node server.js"
   },
   "keywords": [],

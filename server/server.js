@@ -13,6 +13,7 @@ import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import ical from 'node-ical';
 import { abrirDb, rotaClimaPublica, tratarClima, ultimaLeitura } from './clima.js';
+import { criarRobo, rotaRobo, tratarRobo } from './robo.js';
 
 // Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
 dns.setDefaultResultOrder('ipv4first');
@@ -480,13 +481,15 @@ export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT }
 
 // ---------- servidor ----------
 const cache = new Map();
+const gerarFalaRobo = criarRobo({ previsao: clima });
 export function criarServidor() {
   return http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
-    // POST da estação usa só X-Device-Token; as demais rotas seguem o PAINEL_TOKEN.
-    if (!rotaClimaPublica(req, u) && CFG.token && u.searchParams.get('t') !== CFG.token) { res.writeHead(403).end(); return; }
+    // POST da estação usa só X-Device-Token e o robô só X-Robo-Token; as demais rotas seguem o PAINEL_TOKEN.
+    if (!rotaClimaPublica(req, u) && !rotaRobo(req, u) && CFG.token && u.searchParams.get('t') !== CFG.token) { res.writeHead(403).end(); return; }
     try {
       if (await tratarClima(req, res, u)) return;
+      if (rotaRobo(req, u)) { await tratarRobo(req, res, u, gerarFalaRobo); return; }
       if (u.pathname === '/painel.png') {
         const bat = (u.searchParams.get('bat') || '').replace(/\D/g, '').slice(0, 3);
         const pag = +(u.searchParams.get('pag') || 0) || 0;
