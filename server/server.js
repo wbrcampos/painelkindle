@@ -14,7 +14,7 @@ import sharp from 'sharp';
 import ical from 'node-ical';
 import { abrirDb, rotaClimaPublica, tratarClima, ultimaLeitura } from './clima.js';
 import { criarRobo, rotaRobo, tratarRobo } from './robo.js';
-import { listarVps, monitorarVps, rotaVps, tratarVps, vezDaVps } from './vps.js';
+import { listarSites, listarVps, monitorarVps, rotaVps, tratarVps, vezDaVps } from './vps.js';
 
 // Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
 dns.setDefaultResultOrder('ipv4first');
@@ -263,7 +263,7 @@ export const ZONAS = {
 const SOL = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 2v6M9 5l3-3 3 3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
 const LUA = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 0 1 10 0M2 18h20M12 8V2M9 5l3 3 3-3M4.9 10.9l1.4 1.4M19.1 10.9l-1.4 1.4"/></svg>';
 
-function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est = null, vps = null }) {
+function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est = null, vps = null, sites = [] }) {
   const ink = '#000', mid = '#444', line = '#888';
   const lbl = `font-family: Inter; font-size: 22px; font-weight: 600; letter-spacing: 2px; color: ${ink}`;
   const nomeDia = DIAS[dow(hoje.y, hoje.m, hoje.d)];
@@ -449,9 +449,14 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
   const corta = (t, n) => { const x = semEmoji(t); return esc(x.length > n ? x.slice(0, n - 1).trimEnd() + '…' : x); };
   const textoFalhas = fs => fs.length === 1 ? `${fs[0].nome} ${fs[0].texto}`.trim() : fs.map(f => f.nome).join(', ');
   const inferiorVps = !vps ? '' : (() => {
-    const comFalha = vps.filter(v => v.falhas.length), falhas = comFalha.flatMap(v => v.falhas);
-    const altura = layout === 'lista' ? 72 : 54, cabem = layout === 'lista' ? 4 : 5;
-    const linhas = vps.length > cabem ? [...comFalha, ...vps.filter(v => !v.falhas.length)].slice(0, cabem) : vps;
+    const comFalha = [...vps, ...sites].filter(v => v.falhas.length), falhas = comFalha.flatMap(v => v.falhas);
+    const altura = sites.length ? (layout === 'lista' ? 50 : 43) : layout === 'lista' ? 72 : 54, cabem = layout === 'lista' ? 4 : 5;
+    const falhaPrimeiro = l => [...l.filter(v => v.falhas.length), ...l.filter(v => !v.falhas.length)];
+    const linhas = vps.length > cabem ? falhaPrimeiro(vps).slice(0, cabem) : vps;
+    // sites em duas colunas no espaço que sobra
+    const ALT_SITE = 42, livre = (layout === 'lista' ? 460 : 400) - 42 - 24 - linhas.length * altura - (falhas.length ? 80 : 0) - 12;
+    const vagas = Math.max(1, Math.floor(livre / ALT_SITE)) * 2;
+    const sitesVistos = sites.length > vagas ? falhaPrimeiro(sites).slice(0, vagas - 1) : sites, sitesFora = sites.length - sitesVistos.length;
     const desde = falhas.length && new Intl.DateTimeFormat('pt-BR', { timeZone: CFG.tz, hour: '2-digit', minute: '2-digit' }).format(Math.min(...falhas.map(f => f.desde)));
     const resumo = comFalha.length === 1 ? `${comFalha[0].nome}: ${textoFalhas(falhas)}` : `Falha em ${comFalha.map(v => v.nome).join(', ')}`;
     const situacao = v => {
@@ -479,6 +484,15 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
           <div style="display: flex; gap: 28px">${medida(v.disco)}${medida(v.memoria)}${medida(v.cpu)}</div>
         </div>`).join('')}
       </div>
+      ${sites.length ? `<div style="display: flex; flex-wrap: wrap; column-gap: 32px; font-family: Inter">
+        ${sitesVistos.map(s => `
+        <div style="display: flex; align-items: center; justify-content: space-between; width: 456px; height: ${ALT_SITE}px; border-bottom: 1px solid #ccc">
+          <span style="white-space: nowrap; font-weight: ${s.falhas.length ? 700 : 500}; font-size: 24px">${corta(s.nome, 20)}</span>
+          ${s.falhas.length ? `<div style="display: flex; padding: 2px 12px; background: #000; color: #fff; border-radius: 16px; font-weight: 700; font-size: 20px">${s.falhas[0].texto}</div>`
+            : `<span style="font-size: 21px; color: ${mid}">no ar</span>`}
+        </div>`).join('')}
+        ${sitesFora ? `<div style="display: flex; align-items: center; width: 456px; height: ${ALT_SITE}px; font-size: 21px; color: ${mid}">+ ${sitesFora} ${comFalha.filter(v => sites.includes(v)).length >= vagas ? 'outros' : 'no ar'}</div>` : ''}
+      </div>` : ''}
     </div>`;
   })();
 
@@ -504,14 +518,14 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
   </div>`;
 }
 
-export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT, vps = null } = {}) {
+export async function renderPainel({ bat, pag = 0, vista = '', layout = LAYOUT, vps = null, sites = [] } = {}) {
   const hoje = agora();
   const [c, evs] = await Promise.all([
     clima().catch(e => (console.error('clima falhou:', e.message), null)),
     agenda(hoje),
   ]);
   const est = leituraEstacao();
-  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista, layout, est, vps })), { width: CFG.width, height: CFG.height, fonts: FONTS });
+  const svg = await satori(html(markup({ hoje, c, evs, bat, pag, vista, layout, est, vps, sites })), { width: CFG.width, height: CFG.height, fonts: FONTS });
   const png = new Resvg(svg, { background: '#fff' }).render().asPng();
   // 8 bits em tons de cinza: o formato que o e-ink e o FBInk mostram direto
   return sharp(png).flatten({ background: '#fff' }).grayscale().toColourspace('b-w').png({ compressionLevel: 9 }).toBuffer();
@@ -534,14 +548,14 @@ export function criarServidor() {
         const bat = (u.searchParams.get('bat') || '').replace(/\D/g, '').slice(0, 3);
         let pag = +(u.searchParams.get('pag') || 0) || 0;
         const vista = u.searchParams.get('vista') === 'horas' ? 'horas' : '';
-        const lista = listarVps(), vps = !vista && !pag && vezDaVps(lista) ? lista : null;
+        const lista = listarVps(), sites = listarSites(), vps = !vista && !pag && vezDaVps([...lista, ...sites]) ? lista : null;
         // o toque sempre soma uma página: saindo da VPS, a primeira a mostrar é a 1
         if (pag > 0) pag -= kindleNaVps ? 1 : 0;
         else if (bat && !vista) kindleNaVps = !!vps;
         const est = leituraEstacao();
-        const k = `${bat}|${pag}|${vista}|${vps?.map(v => `${v.em}:${v.falhas.length}`) || ''}|${est?.medido_em || ''}`, hit = cache.get(k);
+        const k = `${bat}|${pag}|${vista}|${vps && [...vps, ...sites].map(v => `${v.em}:${v.falhas.length}`) || ''}|${est?.medido_em || ''}`, hit = cache.get(k);
         let buf = hit && Date.now() - hit.at < 60e3 ? hit.buf : null;
-        if (!buf) { buf = await renderPainel({ bat, pag, vista, vps }); cache.clear(); cache.set(k, { at: Date.now(), buf }); }
+        if (!buf) { buf = await renderPainel({ bat, pag, vista, vps, sites }); cache.clear(); cache.set(k, { at: Date.now(), buf }); }
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(buf);
       } else if (u.pathname === '/zonas.txt') {     // áreas de toque: nome x1 x2 y1 y2
         const d = desloc(LAYOUT);
