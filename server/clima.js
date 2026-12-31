@@ -12,6 +12,9 @@ const LIMITE_CORPO = 1024;
 const LIMITE_TAXA = 60;
 const JANELA_TAXA_MS = 60_000;
 const DESATUALIZADO_MS = 15 * 60_000;
+const QUEDA_MS = 30 * 60_000;
+const QUEDA_CHUVA = 100;   // água nova derruba o chuva_raw bem mais que o ruído (~60) de uma placa já molhada
+const RAW_MOLHADO = 900;   // placa seca fica acima de 950
 const TZ = process.env.TZ_PAINEL || 'America/Fortaleza';
 
 let db;
@@ -230,6 +233,26 @@ export function ultimaLeitura(dispositivo) {
   const leitura = linhaPublica(row);
   leitura.desatualizado = Date.now() - Date.parse(leitura.medido_em) > DESATUALIZADO_MS;
   return leitura;
+}
+
+// 'chovendo', 'molhado' ou 'seco'. O sensor mede água na placa, que demora horas para secar:
+// só é chuva enquanto houver queda recente do chuva_raw.
+export function situacaoChuva(leitura) {
+  const raw = leitura.chuva_raw;
+  if (raw == null) return leitura.chuva ? 'chovendo' : 'seco';
+  if (raw >= RAW_MOLHADO) return 'seco';
+  if (!leitura.chuva) return 'molhado';
+  const antes = banco().prepare(`
+    SELECT chuva_raw, medido_em FROM clima_leituras
+    WHERE dispositivo = ? AND chuva_raw IS NOT NULL AND (medido_em < ? OR (medido_em = ? AND id < ?))
+    ORDER BY medido_em DESC, id DESC LIMIT 1000
+  `).all(leitura.dispositivo, leitura.medido_em, leitura.medido_em, leitura.id);
+  if (!antes.length) return 'chovendo';
+  const desde = Date.parse(leitura.medido_em) - QUEDA_MS;
+  const recentes = antes.filter(r => Date.parse(r.medido_em) >= desde);
+  // depois de um tempo sem leituras, compara com a última que chegou
+  const maior = Math.max(...(recentes.length ? recentes : antes.slice(0, 1)).map(r => r.chuva_raw));
+  return maior - raw >= QUEDA_CHUVA ? 'chovendo' : 'molhado';
 }
 
 function getAtual(res, u) {

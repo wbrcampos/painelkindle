@@ -41,6 +41,8 @@ A fala do robô usa a leitura e o histórico da estação, a previsão do Open-M
 
 O painel mostra a temperatura da previsão e, ao lado, a última leitura de `CLIMA_DISPOSITIVO` com chuva e umidade da estação. Máxima, mínima, vento e umidade da cidade continuam vindo do Open-Meteo.
 
+O sensor mede água na placa, que pode demorar horas para secar. Por isso o painel mostra "chovendo" só quando `chuva_raw` está abaixo de 590 e caiu 100 ou mais em 30 min; sem essa queda, ou entre 590 e 899, mostra "molhado"; a partir de 900, "seco". Uma chuva longa e constante também vira "molhado". A API, o robô e a Alexa continuam usando só o limiar de 590.
+
 Quando a estação informa chuva com `chuva_raw` abaixo de 590 (quanto menor, mais molhada a placa) e isso não se desfaz em 2 min, o servidor dispara a rotina do Voice Monkey. O aviso só sai das 8h às 21h, no fuso do painel; se a chuva começou antes das 8h e continua, ele sai pouco depois das 8h. O aviso sai uma vez por chuva: o próximo exige 30 min de intervalo e que a placa tenha secado por completo (`chuva_raw` de 1000 ou mais). Leituras reenviadas com mais de 5 min de atraso são ignoradas no aviso.
 
 Na subida, o servidor cria as tabelas `clima_leituras` e `clima_avisos` se ainda não existirem. Não há migração separada.
