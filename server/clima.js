@@ -232,7 +232,6 @@ export function ultimaLeitura(dispositivo) {
   if (!row) return null;
   const leitura = linhaPublica(row);
   leitura.situacao = situacaoChuva(leitura);
-  leitura.chuva = leitura.situacao === 'chovendo';
   leitura.desatualizado = Date.now() - Date.parse(leitura.medido_em) > DESATUALIZADO_MS;
   return leitura;
 }
@@ -243,7 +242,7 @@ export function situacaoChuva(leitura) {
   const raw = leitura.chuva_raw;
   if (raw == null) return leitura.chuva ? 'chovendo' : 'seco';
   if (raw >= RAW_MOLHADO) return 'seco';
-  if (raw >= RAW_CHUVA) return 'molhado';
+  if (!leitura.chuva) return 'molhado';
   const antes = banco().prepare(`
     SELECT chuva_raw, medido_em FROM clima_leituras
     WHERE dispositivo = ? AND chuva_raw IS NOT NULL AND (medido_em < ? OR (medido_em = ? AND id < ?))
@@ -275,7 +274,6 @@ export function historicoLeituras(dispositivo, horas) {
   `).all(dispositivo, desde).map(l => {
     const leitura = linhaPublica(l);
     leitura.situacao = situacaoChuva(leitura);
-    leitura.chuva = leitura.situacao === 'chovendo';
     return leitura;
   });
 }
