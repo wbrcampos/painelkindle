@@ -146,3 +146,26 @@ test('ultimaLeitura devolve a leitura mais recente do dispositivo', async () => 
   assert.equal(atual.desatualizado, false);
   assert.equal(ultimaLeitura('inexistente'), null);
 });
+
+test('situacaoChuva separa chuva nova de placa ainda molhada', async () => {
+  const { abrirDb, isoNoFuso, situacaoChuva, ultimaLeitura } = await import('./clima.js');
+  const db = abrirDb(':memory:'), t0 = Date.now() - 6 * 3600_000;
+  const ler = (min, raw, chuva = raw < 590) => {
+    const em = isoNoFuso(new Date(t0 + min * 60_000));
+    db.prepare('INSERT INTO clima_leituras (dispositivo, chuva, chuva_raw, medido_em, recebido_em) VALUES (?, ?, ?, ?, ?)')
+      .run('placa', chuva ? 1 : 0, raw, em, em);
+    return situacaoChuva(ultimaLeitura('placa'));
+  };
+  assert.equal(ler(0, 1020), 'seco');
+  assert.equal(ler(5, 460), 'chovendo');
+  assert.equal(ler(30, 300), 'chovendo');
+  assert.equal(ler(65, 290), 'molhado');
+  assert.equal(ler(70, 150), 'chovendo');
+  assert.equal(ler(110, 560), 'molhado');
+  assert.equal(ler(111, 640), 'molhado');
+  assert.equal(ler(112, 575), 'molhado');
+  assert.equal(ler(150, 951), 'seco');
+  assert.equal(ler(270, 400), 'chovendo');
+  assert.equal(ler(275, null, true), 'chovendo');
+  assert.equal(ler(280, null, false), 'seco');
+});

@@ -12,7 +12,7 @@ import { html } from 'satori-html';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import ical from 'node-ical';
-import { abrirDb, rotaClimaPublica, tratarClima, ultimaLeitura } from './clima.js';
+import { abrirDb, rotaClimaPublica, situacaoChuva, tratarClima, ultimaLeitura } from './clima.js';
 import { criarRobo, rotaRobo, tratarRobo } from './robo.js';
 
 // Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
@@ -185,7 +185,10 @@ const LAYOUT = process.env.LAYOUT_AGENDA || 'calendario';   // 'calendario' ou '
 const CLIMA_DISPOSITIVO = process.env.CLIMA_DISPOSITIVO || 'quintal';
 
 function leituraEstacao() {
-  try { return ultimaLeitura(CLIMA_DISPOSITIVO); }
+  try {
+    const est = ultimaLeitura(CLIMA_DISPOSITIVO);
+    return est && { ...est, situacao: situacaoChuva(est) };
+  }
   catch (e) { console.error('estação falhou:', e.message); return null; }
 }
 function numPainel(n) {
@@ -196,8 +199,7 @@ function numPainel(n) {
 function textoEstacao(est) {
   if (!est) return '';
   const nome = est.dispositivo.charAt(0).toUpperCase() + est.dispositivo.slice(1);
-  const chuva = est.chuva ? 'chovendo' : 'seco';
-  if (!est.desatualizado) return `${nome} · ${chuva}`;
+  if (!est.desatualizado) return `${nome} · ${est.situacao}`;
   const min = Math.max(1, Math.round((Date.now() - Date.parse(est.medido_em)) / 60000));
   return `${nome} · há ${min} min`;
 }
@@ -292,7 +294,7 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
   const nomeEst = est ? est.dispositivo.charAt(0).toUpperCase() + est.dispositivo.slice(1) : '';
   const detalheEst = !est ? '' : est.desatualizado
     ? textoEstacao(est).split(' · ')[1]
-    : [est.chuva ? 'chovendo' : 'seco', est.umid == null ? '' : `${numPainel(est.umid)}%`].filter(Boolean).join(' · ');
+    : [est.situacao, est.umid == null ? '' : `${numPainel(est.umid)}%`].filter(Boolean).join(' · ');
   const blocoCidade = c ? `
       <div style="display: flex; flex-direction: column">
         <div style="display: flex; font-family: Literata; font-weight: 600; font-size: 92px; line-height: 1">${c.temp}°</div>
@@ -306,7 +308,7 @@ function markup({ hoje, c, evs, bat, pag = 0, vista = '', layout = LAYOUT, est =
       </div>` : '';
   const climaAtual = (c || est) ? `
     <div style="display: flex; align-items: center; gap: 22px; height: 118px">
-      ${icone(c?.icone || (est?.chuva ? 'chuva' : 'nuvem'), 112)}
+      ${icone(c?.icone || (est?.situacao === 'chovendo' ? 'chuva' : 'nuvem'), 112)}
       ${blocoCidade}
       ${blocoEstacao}
       <div style="display: flex; flex-direction: column; gap: 4px; margin-left: auto; font-family: Inter; font-size: 24px; flex-shrink: 0">
