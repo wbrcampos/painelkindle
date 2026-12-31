@@ -120,15 +120,21 @@ test('idade_s atrasa medido_em e GET historico ordena crescente', async () => {
   assert.equal(atual.temp, 22);
 });
 
-test('chuva no endpoint segue chuva_raw abaixo de 590, mesmo se a estação marcar chuva', async () => {
-  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 590 }))).status, 201);
-  const acima = await (await fetch(base + '/api/clima/atual?dispositivo=limiar&t=painel-teste')).json();
-  assert.equal(acima.chuva, false);
-  assert.equal(acima.chuva_raw, 590);
-  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 589 }))).status, 201);
-  const abaixo = await (await fetch(base + '/api/clima/atual?dispositivo=limiar&t=painel-teste')).json();
-  assert.equal(abaixo.chuva, true);
-  assert.equal(abaixo.chuva_raw, 589);
+test('endpoint devolve situacao e chuva só quando está chovendo', async () => {
+  const atual = async () => (await fetch(base + '/api/clima/atual?dispositivo=limiar&t=painel-teste')).json();
+  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 1020, idade_s: 600 }))).status, 201);
+  assert.equal((await atual()).situacao, 'seco');
+  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 450, idade_s: 300 }))).status, 201);
+  const chuva = await atual();
+  assert.equal(chuva.situacao, 'chovendo');
+  assert.equal(chuva.chuva, true);
+  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 440, idade_s: 0 }))).status, 201);
+  const molhado = await atual();
+  assert.equal(molhado.situacao, 'molhado');
+  assert.equal(molhado.chuva, false);
+  assert.equal(molhado.chuva_raw, 440);
+  const hist = await (await fetch(base + '/api/clima/historico?dispositivo=limiar&horas=1&t=painel-teste')).json();
+  assert.deepEqual(hist.leituras.map(l => [l.situacao, l.chuva]), [['seco', false], ['chovendo', true], ['molhado', false]]);
 });
 
 test('GET atual devolve 404 sem leitura', async () => {

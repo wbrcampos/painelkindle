@@ -12,7 +12,7 @@ import { html } from 'satori-html';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import ical from 'node-ical';
-import { abrirDb, rotaClimaPublica, situacaoChuva, tratarClima, ultimaLeitura } from './clima.js';
+import { abrirDb, rotaClimaPublica, tratarClima, ultimaLeitura } from './clima.js';
 import { criarRobo, rotaRobo, tratarRobo } from './robo.js';
 
 // Muitos VPS não têm rota IPv6: força IPv4 primeiro, senão o fetch trava ("fetch failed"/timeout)
@@ -186,8 +186,7 @@ const CLIMA_DISPOSITIVO = process.env.CLIMA_DISPOSITIVO || 'quintal';
 
 function leituraEstacao() {
   try {
-    const est = ultimaLeitura(CLIMA_DISPOSITIVO);
-    return est && { ...est, situacao: situacaoChuva(est) };
+    return ultimaLeitura(CLIMA_DISPOSITIVO);
   }
   catch (e) { console.error('estação falhou:', e.message); return null; }
 }
