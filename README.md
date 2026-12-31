@@ -33,7 +33,7 @@ Rotas:
 - `/hora`: hora UTC, que o Kindle usa para acertar o relógio
 - `/relogio.json`: a área reservada para o relógio
 - `POST /api/clima/leituras`: a estação grava uma leitura (`X-Device-Token`; sem `PAINEL_TOKEN`)
-- `GET /api/clima/atual?dispositivo=quintal`: última leitura (`desatualizado` se tiver mais de 15 min). Com `chuva_raw`, `chuva` é verdadeiro só abaixo de 350
+- `GET /api/clima/atual?dispositivo=quintal`: última leitura (`desatualizado` se tiver mais de 15 min). Com `chuva_raw`, `chuva` é verdadeiro só abaixo de 590
 - `GET /api/clima/historico?dispositivo=quintal&horas=24`: leituras em ordem crescente (`horas` de 1 a 720)
 - `GET /api/robo/fala`: fala de até 40 caracteres e cara para o robô de mesa (`X-Robo-Token`; sem `PAINEL_TOKEN`)
 
@@ -41,7 +41,7 @@ A fala do robô usa a leitura e o histórico da estação, a previsão do Open-M
 
 O painel mostra a temperatura da previsão e, ao lado, a última leitura de `CLIMA_DISPOSITIVO` com chuva e umidade da estação. Máxima, mínima, vento e umidade da cidade continuam vindo do Open-Meteo.
 
-Quando a estação informa chuva com `chuva_raw` abaixo de 350 (quanto menor, mais molhada a placa) e isso não se desfaz em 2 min, o servidor dispara a rotina do Voice Monkey. O aviso só sai das 8h às 20h, no fuso do painel; se a chuva começou antes das 8h e continua, ele sai pouco depois das 8h. O aviso sai uma vez por chuva: o próximo exige 30 min de intervalo e que a placa tenha secado por completo (`chuva_raw` de 1000 ou mais). Leituras reenviadas com mais de 5 min de atraso são ignoradas no aviso.
+Quando a estação informa chuva com `chuva_raw` abaixo de 590 (quanto menor, mais molhada a placa) e isso não se desfaz em 2 min, o servidor dispara a rotina do Voice Monkey. O aviso só sai das 8h às 21h, no fuso do painel; se a chuva começou antes das 8h e continua, ele sai pouco depois das 8h. O aviso sai uma vez por chuva: o próximo exige 30 min de intervalo e que a placa tenha secado por completo (`chuva_raw` de 1000 ou mais). Leituras reenviadas com mais de 5 min de atraso são ignoradas no aviso.
 
 Na subida, o servidor cria as tabelas `clima_leituras` e `clima_avisos` se ainda não existirem. Não há migração separada.
 

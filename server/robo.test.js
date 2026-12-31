@@ -13,7 +13,7 @@ let db, relogio, pedidos, respostas, gerar;
 function ler(minAtras, temp, umid = 70, raw = 1023) {
   const em = isoNoFuso(new Date(Date.now() - minAtras * 60_000));
   db.prepare('INSERT INTO clima_leituras (dispositivo, temp, umid, chuva, chuva_raw, medido_em, recebido_em) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run('quintal', temp, umid, raw < 350 ? 1 : 0, raw, em, em);
+    .run('quintal', temp, umid, raw < 590 ? 1 : 0, raw, em, em);
 }
 const resposta = (fala, cara = 'feliz') => JSON.stringify({ fala, cara });
 const q = (s = '') => new URLSearchParams(s);

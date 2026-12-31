@@ -120,15 +120,15 @@ test('idade_s atrasa medido_em e GET historico ordena crescente', async () => {
   assert.equal(atual.temp, 22);
 });
 
-test('chuva no endpoint segue chuva_raw abaixo de 350, mesmo se a estação marcar chuva', async () => {
-  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 412 }))).status, 201);
+test('chuva no endpoint segue chuva_raw abaixo de 590, mesmo se a estação marcar chuva', async () => {
+  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 590 }))).status, 201);
   const acima = await (await fetch(base + '/api/clima/atual?dispositivo=limiar&t=painel-teste')).json();
   assert.equal(acima.chuva, false);
-  assert.equal(acima.chuva_raw, 412);
-  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 349 }))).status, 201);
+  assert.equal(acima.chuva_raw, 590);
+  assert.equal((await post(leitura({ dispositivo: 'limiar', chuva: true, chuva_raw: 589 }))).status, 201);
   const abaixo = await (await fetch(base + '/api/clima/atual?dispositivo=limiar&t=painel-teste')).json();
   assert.equal(abaixo.chuva, true);
-  assert.equal(abaixo.chuva_raw, 349);
+  assert.equal(abaixo.chuva_raw, 589);
 });
 
 test('GET atual devolve 404 sem leitura', async () => {

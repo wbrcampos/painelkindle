@@ -2,11 +2,11 @@
 // https://voicemonkey.io/docs/api/trigger
 const CONFIRMA_MS = 2 * 60_000;   // a estação manda na hora quando muda: 2 min sem voltar a "seco" confirmam a chuva
 const INTERVALO_MS = 30 * 60_000; // mínimo entre dois avisos
-export const RAW_CHUVA = 350;     // chuva só abaixo disto; vale para a API, o painel e a Alexa
+export const RAW_CHUVA = 590;     // chuva só abaixo disto; vale para a API, o painel e a Alexa
 const RAW_SECO = 1000;            // placa seca de verdade; secando, ela oscila perto do limiar (~600) por horas
 const ATRASO_MAX_MS = 5 * 60_000; // leitura reenviada depois de queda do Wi-Fi não vira aviso
 const ESPERAS_MS = [5_000, 20_000];
-const HORA_INICIO = 8, HORA_FIM = 20;   // avisa das 8h às 19h59, no fuso do painel
+const HORA_INICIO = 8, HORA_FIM = 21;   // avisa das 8h às 20h59, no fuso do painel
 const TZ = process.env.TZ_PAINEL || 'America/Fortaleza';
 
 const fmtHora = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' });

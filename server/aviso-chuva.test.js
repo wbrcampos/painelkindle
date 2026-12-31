@@ -41,7 +41,7 @@ function ler(raw, extra = {}) {
 
 test('oscilação rápida do sensor não gera aviso', async () => {
   relogio('12:35:21');
-  ler(597); await passar(0.03);
+  ler(580); await passar(0.03);
   ler(800); await passar(5);
   assert.equal(avisos, 0);
 });
@@ -56,14 +56,14 @@ test('chuva que continua por 2 min gera um aviso só', async () => {
   assert.equal(avisos, 1);
 });
 
-test('só avisa com chuva_raw abaixo de 350; sem chuva_raw vale o que a estação diz', async () => {
+test('só avisa com chuva_raw abaixo de 590; sem chuva_raw vale o que a estação diz', async () => {
   relogio('12:00:00');
-  ler(350); await passar(5);
+  ler(590); await passar(5);
   ler(595); await passar(5);
   assert.equal(avisos, 0);
-  ler(349); await passar(1); ler(550); await passar(5);
+  ler(589); await passar(1); ler(600); await passar(5);
   assert.equal(avisos, 0);
-  ler(349); await passar(3);
+  ler(589); await passar(3);
   assert.equal(avisos, 1);
   db = abrirDb(':memory:');
   ler(null, { chuva: true }); await passar(3);
@@ -88,16 +88,20 @@ test('depois de um aviso, só avisa de novo se a placa secou por completo', asyn
   assert.equal(avisos, 2);
 });
 
-test('avisa só das 8h às 20h; chuva que atravessa as 8h é avisada', async () => {
+test('avisa só das 8h às 21h; chuva que atravessa as 8h é avisada', async () => {
   relogio('07:50:00');
   ler(300); await passar(5);
   assert.equal(avisos, 0);
   await passar(4); ler(300); await passar(5);
   assert.equal(avisos, 1);
   mock.timers.reset();
-  db = abrirDb(':memory:'); relogio('19:59:00');
+  db = abrirDb(':memory:'); relogio('20:55:00');
+  ler(300); await passar(3);
+  assert.equal(avisos, 2);
+  mock.timers.reset();
+  db = abrirDb(':memory:'); relogio('20:59:00');
   ler(300); await passar(5);
-  assert.equal(avisos, 1);
+  assert.equal(avisos, 2);
 });
 
 test('ignora leitura atrasada e outro dispositivo', async () => {
