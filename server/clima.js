@@ -231,6 +231,7 @@ export function ultimaLeitura(dispositivo) {
   `).get(dispositivo);
   if (!row) return null;
   const leitura = linhaPublica(row);
+  leitura.situacao = situacaoChuva(leitura);
   leitura.desatualizado = Date.now() - Date.parse(leitura.medido_em) > DESATUALIZADO_MS;
   return leitura;
 }
@@ -270,7 +271,11 @@ export function historicoLeituras(dispositivo, horas) {
     FROM clima_leituras
     WHERE dispositivo = ? AND medido_em >= ?
     ORDER BY medido_em ASC, id ASC
-  `).all(dispositivo, desde).map(linhaPublica);
+  `).all(dispositivo, desde).map(l => {
+    const leitura = linhaPublica(l);
+    leitura.situacao = situacaoChuva(leitura);
+    return leitura;
+  });
 }
 
 function getHistorico(res, u) {

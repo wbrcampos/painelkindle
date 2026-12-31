@@ -131,6 +131,22 @@ test('chuva no endpoint segue chuva_raw abaixo de 590, mesmo se a estação marc
   assert.equal(abaixo.chuva_raw, 589);
 });
 
+test('endpoint informa situacao sem mudar o campo chuva', async () => {
+  const atual = async () => (await fetch(base + '/api/clima/atual?dispositivo=placa&t=painel-teste')).json();
+  assert.equal((await post(leitura({ dispositivo: 'placa', chuva_raw: 1020, idade_s: 2400 }))).status, 201);
+  assert.equal((await atual()).situacao, 'seco');
+  assert.equal((await post(leitura({ dispositivo: 'placa', chuva_raw: 400, idade_s: 2100 }))).status, 201);
+  const chuva = await atual();
+  assert.equal(chuva.situacao, 'chovendo');
+  assert.equal(chuva.chuva, true);
+  assert.equal((await post(leitura({ dispositivo: 'placa', chuva_raw: 390, idade_s: 0 }))).status, 201);
+  const molhado = await atual();
+  assert.equal(molhado.situacao, 'molhado');
+  assert.equal(molhado.chuva, true);
+  const hist = await (await fetch(base + '/api/clima/historico?dispositivo=placa&horas=1&t=painel-teste')).json();
+  assert.deepEqual(hist.leituras.map(l => l.situacao), ['seco', 'chovendo', 'molhado']);
+});
+
 test('GET atual devolve 404 sem leitura', async () => {
   const r = await fetch(base + '/api/clima/atual?dispositivo=inexistente&t=painel-teste');
   assert.equal(r.status, 404);
